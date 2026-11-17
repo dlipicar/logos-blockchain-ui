@@ -6,8 +6,10 @@
   "category": "blockchain",
   "description": "Blockchain UI module for the Logos application",
   "main": "blockchain_ui_plugin",
+  "backend": "module",
   "icon": "src/icons/blockchain.png",
   "view": "qml/BlockchainView.qml",
+  "codegen": { "rep": "src/BlockchainBackend.rep", "backend_class": "BlockchainBackend", "backend_header": "BlockchainBackend.h" },
   "dependencies": [{ "name": "blockchain_module", "version": ">=0.4.0" }],
   "bootstrap_peers": [
     "/ip4/65.109.51.37/udp/3000/quic-v1/p2p/12D3KooWFrouXfmrR4nsLMtE7wu15DoMJ6VtoUtHinREZCvbWHar",
