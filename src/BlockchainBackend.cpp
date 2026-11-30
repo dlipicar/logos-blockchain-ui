@@ -1227,7 +1227,9 @@ QVariantMap BlockchainBackend::claimLeaderRewards()
     return reply;
 }
 
-// Consensus time info as JSON: { slot_duration_ms, genesis_time_unix_ms,
+// Consensus time info as JSON: { genesis_time, current_slot, current_epoch,
+// era_timings: { "<first epoch>": { slot_duration_ms, slots_per_epoch } } };
+// modules before 0.4.0 gave { slot_duration_ms, genesis_time_unix_ms,
 // current_slot, current_epoch }. The node view pairs current_slot with the
 // chain tip's slot to show how far behind the head the chain is.
 QVariantMap BlockchainBackend::getTimeInfo()
