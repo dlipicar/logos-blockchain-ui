@@ -233,6 +233,7 @@ ColumnLayout {
         d.mode = "generate"
         d.generatedThisRun = false
         networkStep.reset()
+        miningStep.reset()
     }
 
     // ---- Welcome -----------------------------------------------------------

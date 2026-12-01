@@ -79,6 +79,7 @@ public slots:
     // Overrides of the pure-virtual slots generated from the .rep.
     void startBlockchain() override;
     void stopBlockchain() override;
+    void restartBlockchain() override;
     void refreshAccounts() override;
     QVariantMap getBalance(QString addressHex) override;
     QVariantMap transferFunds(QString fromKeyHex, QString toKeyHex, QString amountStr) override;
@@ -112,6 +113,7 @@ public slots:
     QVariantMap getPowConfig(QString configPath) override;
     void refreshAccountRoles();
     QVariantMap powConfigure(QString configPath, QString configJson) override;
+    QVariantMap powConfigureAndRestart(QString configJson) override;
     QVariantMap backupKeystore(QString destinationPath) override;
     QVariantMap getKeystoreKeys(QString configPath) override;
 
@@ -311,6 +313,7 @@ private:
     // Republishes accountRows from the model. Called after anything that
     // changes which addresses exist or what they are called.
     void publishAccountRows();
+    void publishAccountBalances();
     // One reading of pow_claimable_rewards, straight onto the properties above.
     void pollClaimableRewards();
     // One reading of pow_status. Rides the status poll rather than the claimable
@@ -322,6 +325,11 @@ private:
     // a pow_* call before then stalls every other call and every event, blocks
     // included. Latched per run; the service keeps answering after that.
     bool m_powServiceUp = false;
+    void stopNode();
+    void finishStop();
+    // restartBlockchain's start, due once its stop lands.
+    bool m_restartPending = false;
+    bool m_resumeMining = false;
     // Resolves miningActive/autoClaimArmed from the readback when there is one
     // and from the intent flags when there is not. Called from both sides so the
     // two can never disagree about which source is in force.

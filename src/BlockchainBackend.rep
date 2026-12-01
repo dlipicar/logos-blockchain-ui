@@ -40,6 +40,9 @@ class BlockchainBackend
     // Whether the user is part-way through setup.
     PROP(bool setupInProgress READWRITE)
     PROP(QVariantList accountRows)
+    // Lepta by lowercase address without 0x, for the accounts read so far. Kept
+    // out of accountRows so a balance moving doesn't reset every picker.
+    PROP(QVariantMap accountBalances READONLY)
 
     // PoW tickets waiting to be claimed, and when the nearest of them lapses.
     PROP(int claimableTickets)
@@ -183,6 +186,7 @@ class BlockchainBackend
 
     SLOT(void startBlockchain())
     SLOT(void stopBlockchain())
+    SLOT(void restartBlockchain())
     SLOT(void refreshAccounts())
     SLOT(QVariantMap getBalance(QString addressHex))
     SLOT(QVariantMap transferFunds(QString fromKeyHex, QString toKeyHex, QString amountStr))
@@ -228,6 +232,9 @@ class BlockchainBackend
     // it, so a rejected target cannot leave the mining knobs applied and the
     // config half-configured.
     SLOT(QVariantMap powConfigure(QString configPath, QString configJson))
+    // powConfigure on the current config, then restartBlockchain: the node reads
+    // its PoW settings only when it starts.
+    SLOT(QVariantMap powConfigureAndRestart(QString configJson))
     // Claim-history filter: 0 all, 1 pending only. Applied on
     // the source side so the remoted model holds only the rows that pass, which
     // keeps ListView.count honest instead of counting hidden rows.

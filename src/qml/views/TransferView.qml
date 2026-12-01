@@ -23,6 +23,9 @@ ColumnLayout {
     property int nodeOffSeverity: LogosNotice.Info
 
     signal transferRequested(string fromKeyHex, string toKeyHex, string amount)
+
+    // The account to send from, as picked; nothing until the user picks.
+    property string fromAddress: ""
     signal copyToClipboard(string text)
 
     // The selected source's balance, for the availability check below. Reading
@@ -68,8 +71,9 @@ ColumnLayout {
 
         FieldLabel { text: qsTr("From") }
 
-        LogosComboBox {
+        AccountComboBox {
             id: transferFromCombo
+            objectName: "transferFromCombo"
             Layout.fillWidth: true
             implicitHeight: 40
             background: Rectangle {
@@ -81,8 +85,8 @@ ColumnLayout {
                               : Theme.palette.backgroundElevated
             }
             model: root.accountRows
-            textRole: "label"
-            valueRole: "address"
+            address: root.fromAddress
+            onPicked: function(address) { root.fromAddress = address }
             placeholderText: qsTr("From account")
             editable: false
 

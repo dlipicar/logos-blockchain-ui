@@ -1029,6 +1029,20 @@ BlockchainBackend::BlockchainBackend(LogosAPI* logosAPI, QObject* parent)
         setEarnedClaimCount(0);
     });
 
+    // Mining that was on when restartBlockchain began comes back with the node.
+    // Sent before the node is online, the PoW service queues it until it is.
+    connect(this, &BlockchainBackendSimpleSource::statusChanged, this, [this]() {
+        if (status() == Running && m_resumeMining) {
+            m_resumeMining = false;
+            QTimer::singleShot(0, this, [this]() {
+                if (status() == Running)
+                    powStartMining();
+            });
+        } else if (status() == Stopped || status() == Error) {
+            m_resumeMining = false;
+        }
+    });
+
     // A node that isn't running has no blend role. Acquiring one is driven from
     // getCryptarchiaInfo, which is where the readiness edge is visible.
     connect(this, &BlockchainBackendSimpleSource::statusChanged, this, [this]() {
@@ -2687,8 +2701,8 @@ QVariantMap BlockchainBackend::powClaimableRewards()
 }
 
 // An empty address pays whichever auto-claim target is furthest below its
-// threshold — the same choice auto-claim itself makes, and the right default
-// when the operator has not picked one.
+// threshold — the same choice auto-claim itself makes. The Mining tab always
+// names the account.
 QVariantMap BlockchainBackend::powClaim(QString claimAddressHex)
 {
     if (!m_blockchainClient)
@@ -3059,6 +3073,24 @@ void BlockchainBackend::publishAccountRows()
             m_accountsModel->data(idx, AccountsModel::BalanceRole).toString()));
     }
     setAccountRows(rows);
+    publishAccountBalances();
+}
+
+void BlockchainBackend::publishAccountBalances()
+{
+    QVariantMap balances;
+    for (int i = 0; i < m_accountsModel->rowCount(); ++i) {
+        const QModelIndex idx = m_accountsModel->index(i, 0);
+        const QString balance = m_accountsModel->data(idx, AccountsModel::BalanceRole).toString();
+        bool isFigure = false;
+        balance.toULongLong(&isFigure);
+        if (isFigure) {
+            balances.insert(
+                normalizeHex(m_accountsModel->data(idx, AccountsModel::AddressRole).toString()),
+                balance);
+        }
+    }
+    setAccountBalances(balances);
 }
 
 // The ambient one. The PoW wizard is the only other caller and an operator with
@@ -3091,6 +3123,16 @@ QVariantMap BlockchainBackend::powConfigure(QString configPath, QString configJs
     return result::toVariantMap(result::toLogosResult(m_blockchainClient->invokeRemoteMethod(
         BLOCKCHAIN_MODULE_NAME, QStringLiteral("pow_configure"),
         toLocalPath(configPath.trimmed()), configJson)));
+}
+
+// In one call, so the restart doesn't depend on the view still being there for
+// powConfigure's reply.
+QVariantMap BlockchainBackend::powConfigureAndRestart(QString configJson)
+{
+    const QVariantMap reply = powConfigure(userConfig(), configJson);
+    if (reply.value(QStringLiteral("success")).toBool())
+        restartBlockchain();
+    return reply;
 }
 
 QVariantMap BlockchainBackend::getBlock(QString headerIdHex)
@@ -3233,6 +3275,28 @@ void BlockchainBackend::startBlockchain()
 
 void BlockchainBackend::stopBlockchain()
 {
+    m_restartPending = false;
+    m_resumeMining = false;
+    stopNode();
+}
+
+// Held here rather than in the view, which the shell tears down when it switches
+// away from the app; quitting stops through stopBlockchain, which cancels.
+void BlockchainBackend::restartBlockchain()
+{
+    if (status() != Running && status() != Starting)
+        return;
+    m_resumeMining = m_resumeMining || miningActive();
+    m_restartPending = true;
+    stopNode();
+    if (status() != Stopping) {
+        m_restartPending = false;
+        m_resumeMining = false;
+    }
+}
+
+void BlockchainBackend::stopNode()
+{
     // Error is included deliberately: it's an ambiguous state where the node
     // may still be running (e.g. a request/reply call errored while the node
     // kept producing blocks). Allowing Stop from Error lets it double as a
@@ -3272,19 +3336,33 @@ void BlockchainBackend::stopBlockchain()
 
             const LogosResult r = result::toLogosResult(reply);
             if (r.success) {
-                self->setStatus(Stopped);
+                self->finishStop();
             } else if (r.error.toString().contains(QStringLiteral("not running"),
                                                    Qt::CaseInsensitive)) {
-                self->setStatus(Stopped);
+                self->finishStop();
             } else {
                 // Announce the refusal and hand the node back its previous
                 // state, so the hero tells the truth about what it is doing and
                 // the button comes back for another try.
+                self->m_restartPending = false;
+                self->m_resumeMining = false;
                 emit self->stopFailed(r.error.toString());
                 self->setStatus(previous);
             }
         },
         Timeout(timeoutMs));
+}
+
+// A restart goes from Stopping straight to Starting. A Stopped in between would
+// read as "done" to anything waiting for the node to stop, quitting included.
+void BlockchainBackend::finishStop()
+{
+    if (!m_restartPending) {
+        setStatus(Stopped);
+        return;
+    }
+    m_restartPending = false;
+    startBlockchain();
 }
 
 void BlockchainBackend::refreshAccounts()
@@ -3397,8 +3475,10 @@ QVariantMap BlockchainBackend::getBalance(QString addressHex)
     // to "Fund your wallet" on the first refresh the node was too busy to
     // answer. Same rule the claimable poll follows: keep the last good reading
     // behind the failure.
-    if (lr.success)
+    if (lr.success) {
         m_accountsModel->setBalanceForAddress(addressHex, lr.value.toString());
+        publishAccountBalances();
+    }
     setWalletFunded(m_accountsModel->hasFunds());
     return result::toVariantMap(lr);
 }
