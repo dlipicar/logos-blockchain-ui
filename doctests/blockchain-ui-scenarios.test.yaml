@@ -512,7 +512,8 @@ sections:
     text: |
       Each run of the wizard starts the Fund step from the defaults again:
       auto-claim switched off, No cap or a typed threshold for one new node
-      do not carry over to the next.
+      do not carry over to the next. Nor does "I saved my keys": the second
+      node's keys are new, and nobody has saved them yet.
     steps:
       - title: "A valid config, already chosen"
         run: "sh /tmp/bcui-scenarios/mk.sh r5b valid"
@@ -575,6 +576,13 @@ sections:
               timeout: 30000
             - *pause-step
             - *on-keys
+            - name: "\"I saved my keys\" starts unticked for node-3's new keys"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "keysAcknowledgeCheckbox"
+              property: "checked"
+              value: false
+            - *ack-keys
             - *advance
             - *pause-step
             - *on-fund
