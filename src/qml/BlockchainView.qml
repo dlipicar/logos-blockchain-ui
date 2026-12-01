@@ -919,11 +919,13 @@ Rectangle {
                             root.backend.getNotes(addressHex, optionalTipHex),
                             function(result) {
                                 if (result.success)
-                                    walletView.setNotes(result.value)
+                                    walletView.setNotes(addressHex, result.value)
                                 else
-                                    walletView.setNotesError(_d.errorText(result.error))
+                                    walletView.setNotesError(addressHex, _d.errorText(result.error))
                             },
-                            function(error) { walletView.setNotesError(_d.errorText(error)) }
+                            function(error) {
+                                walletView.setNotesError(addressHex, _d.errorText(error))
+                            }
                         )
                     }
                     onSubmitRequested: function(channelIdHex, inputNoteIdHexes, metadataBase58, changePublicKeyHex, fundingPublicKeyHexes, maxTxFee, optionalTipHex) {

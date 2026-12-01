@@ -36,8 +36,10 @@ RowLayout {
     // ---- Results back in ----
     function setTransferHash(hash) { transferView.setTransferHash(hash) }
     function setTransferError(message) { transferView.setTransferError(message) }
-    function setNotes(value) { channelDepositView.setNotes(value) }
-    function setNotesError(message) { channelDepositView.setNotesError(message) }
+    function setNotes(address, value) { channelDepositView.setNotes(address, value) }
+    function setNotesError(address, message) {
+        channelDepositView.setNotesError(address, message)
+    }
     function setSubmitResult(success, value) {
         channelDepositView.setSubmitResult(success, value)
     }
@@ -92,6 +94,7 @@ RowLayout {
 
             ChannelDepositView {
                 id: channelDepositView
+                objectName: "channelDepositView"
                 nodeOffSeverity: root.nodeOffSeverity
                 nodeOffReason: root.nodeOffReason
                 accountRows: root.accountRows

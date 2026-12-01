@@ -1911,6 +1911,89 @@ sections:
             - *pick-next
             - *first-blendzk
 
+  - title: "Channel Deposit: the picked account's notes"
+    step: true
+    text: |
+      The notes a deposit spends come from the running node, asked for when a
+      source account is picked. A source picked while the node was stopped
+      used to count as loaded without asking, so its notes never came, not
+      even after the node started. Now the request goes out once the node
+      runs. And a reply only counts for the account still picked: one for an
+      account switched away from is dropped. No node runs here, so the view
+      is told the node started, and the request it sends fails visibly.
+    steps:
+      - title: "A valid config, already chosen"
+        run: "sh /tmp/bcui-scenarios/mk.sh deposit valid"
+      - title: "Pick a source with the node stopped, then start it"
+        ui_test:
+          launch: "nix run github:logos-blockchain/logos-blockchain-ui{release} --no-write-lock-file -- --height 1000 --user-dir /tmp/bcui-scenarios/deposit/user"
+          qt_mcp: "result-mcp"
+          build_timeout: 3600
+          launch_timeout: 3600
+          tests:
+            - *loaded
+            - *pause-short
+            - name: "Two accounts"
+              action: set_property
+              find_by: "objectName"
+              find_value: "depositSourcePicker"
+              property: "model"
+              value: [{label: "Alpha", address: "aa01"}, {label: "Beta", address: "bb02"}]
+            - *pause-short
+            - name: "Pick Alpha, as arrow-down does"
+              action: call_method
+              find_by: "objectName"
+              find_value: "depositSourcePicker"
+              method: "incrementCurrentIndex"
+            - *pause-short
+            - name: "The node is stopped, so nothing was asked"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "depositNoteSelector"
+              property: "errorText"
+              value: ""
+            - name: "The node starts"
+              action: set_property
+              find_by: "objectName"
+              find_value: "channelDepositView"
+              property: "nodeRunning"
+              value: true
+            - name: "(the request goes out)"
+              action: sleep
+              ms: 3000
+            - name: "Alpha's notes were asked for (no node answers, so it fails)"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "depositNoteSelector"
+              property: "errorText"
+              value: "Error: The node is not running."
+            - name: "A late reply for Beta"
+              action: call_method
+              find_by: "objectName"
+              find_value: "channelDepositView"
+              method: "setNotes"
+              args: ["bb02", "{\"notes\": [{\"noteId\": \"n1\", \"value\": \"1000\"}], \"tip\": \"\"}"]
+            - *pause-short
+            - name: "is not shown for Alpha"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "depositNoteSelector"
+              property: "noteCount"
+              value: 0
+            - name: "Alpha's own reply"
+              action: call_method
+              find_by: "objectName"
+              find_value: "channelDepositView"
+              method: "setNotes"
+              args: ["aa01", "{\"notes\": [{\"noteId\": \"n1\", \"value\": \"1000\"}], \"tip\": \"\"}"]
+            - *pause-short
+            - name: "is"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "depositNoteSelector"
+              property: "noteCount"
+              value: 1
+
   - title: "Account pickers: Transfer, Channel Deposit, the Fund step"
     step: true
     text: |
