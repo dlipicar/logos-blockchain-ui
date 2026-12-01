@@ -228,14 +228,15 @@ var autoClaim = {
         + "What actually arms it at startup is the config\u2019s list of claim "
         + "targets: the node turns auto-claim on when the network pays rewards "
         + "and that list is not empty. Without a target the node has nowhere to "
-        + "pay, and tickets expire however this switch is set. Add one during "
-        + "onboarding, or by editing the config directly.\n\n"
+        + "pay, and tickets expire however this switch is set. Switching it on "
+        + "then asks for one, and saving it restarts the node.\n\n"
         + "The node also switches auto-claim off by itself once every target "
         + "has reached the balance it stops at.",
     states: [
         { label: "On",
           meaning: "The node claims mined rewards unattended \u2014 provided "
-                 + "the config lists a claim target." },
+                 + "the config lists a claim target. Manual claim shows again once "
+                 + "it is off." },
         { label: "Off",
           meaning: "Tickets accumulate until claimed from the Mining tab, and "
                  + "expire if they are not." },

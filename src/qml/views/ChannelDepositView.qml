@@ -42,7 +42,10 @@ ColumnLayout {
         noteSelector.errorText = ""
     }
 
+    // A reply that lands after the account was dropped belongs to nobody.
     function setNotes(jsonStr) {
+        if (d.loadedAddress === "")
+            return
         noteSelector.loading = false
         var s = jsonStr || ""
         try {
@@ -57,6 +60,8 @@ ColumnLayout {
     }
 
     function setNotesError(message) {
+        if (d.loadedAddress === "")
+            return
         noteSelector.loading = false
         noteSelector.errorText = message
         noteSelector.notes = []
@@ -84,8 +89,10 @@ ColumnLayout {
 
         property string selectedAddress: ""
         property string changeKey: ""
+        // The account picked to add to the funding keys, until Add.
+        property string pendingFundingKey: ""
 
-        // Row index for an address, so a combo can show what `d` holds.
+        // Row index for an address in the account rows, or -1.
         function indexOfAddress(addr) {
             const a = (addr || "").trim().toLowerCase()
             if (a.length === 0) return -1
@@ -107,15 +114,20 @@ ColumnLayout {
 
         // Clear any loaded notes and (re)load for `addr` — but only when it
         // actually differs from what's already loaded.
-        function loadNotesFor(addr) {
-            var a = (addr || "").trim()
-            if (a === "" || a === loadedAddress)
-                return
-            loadedAddress = a
+        function clearNotes() {
+            loadedAddress = ""
             noteSelector.clearSelection()
             noteSelector.notes = []
             noteSelector.errorText = ""
             notesTip = ""
+        }
+
+        function loadNotesFor(addr) {
+            var a = (addr || "").trim()
+            if (a === "" || a === loadedAddress)
+                return
+            clearNotes()
+            loadedAddress = a
             if (!root.nodeRunning)
                 return
             root.setNotesLoading()
@@ -165,8 +177,10 @@ ColumnLayout {
             return tipField.text.trim() === "" || tipField.textInput.acceptableInput
         }
 
-        function canAdvance() {
-            switch (step) {
+        function canAdvance() { return stepValid(step) }
+
+        function stepValid(n) {
+            switch (n) {
             case 0:
                 return noteSelector.selectedCount > 0
             case 1:
@@ -225,6 +239,7 @@ ColumnLayout {
             noteSelector.errorText = ""
             selectedAddress = ""
             loadedAddress = ""
+            pendingFundingKey = ""
             lezChannelCheck.checked = false
             channelIdField.text = ""
             changeKey = ""
@@ -254,12 +269,10 @@ ColumnLayout {
         }
     }
 
-    component AccountPicker: LogosComboBox {
+    component AccountPicker: AccountComboBox {
         id: picker
         Layout.fillWidth: true
         model: root.accountRows
-        textRole: "label"
-        valueRole: "address"
         implicitHeight: 40
         background: Rectangle {
             radius: Theme.spacing.radiusSmall
@@ -333,16 +346,21 @@ ColumnLayout {
             FieldLabel { text: qsTr("Deposit from") }
 
             AccountPicker {
+                objectName: "depositSourcePicker"
                 placeholderText: qsTr("Choose an account")
-                currentIndex: d.indexOfAddress(d.selectedAddress)
-                onActivated: function(index) {
-                    d.selectedAddress = String(currentValue || "")
-                    d.loadNotesFor(d.selectedAddress)
+                address: d.selectedAddress
+                onPicked: function(address) {
+                    d.selectedAddress = address
+                    if (address.length === 0)
+                        d.clearNotes()
+                    else
+                        d.loadNotesFor(address)
                 }
             }
 
             NoteSelector {
                 id: noteSelector
+                objectName: "depositNoteSelector"
                 Layout.fillWidth: true
                 addressChosen: d.selectedAddress.length > 0
             }
@@ -400,11 +418,10 @@ ColumnLayout {
 
                 FieldLabel { text: qsTr("Change goes to") }
                 AccountPicker {
+                    objectName: "depositChangeKeyPicker"
                     placeholderText: qsTr("Choose an account")
-                    currentIndex: d.indexOfAddress(d.changeKey)
-                    onActivated: function(index) {
-                        d.changeKey = String(currentValue || "")
-                    }
+                    address: d.changeKey
+                    onPicked: function(address) { d.changeKey = address }
                 }
 
                 FieldLabel { text: qsTr("Accounts funding the gas fee") }
@@ -423,24 +440,23 @@ ColumnLayout {
                     Layout.fillWidth: true
                     spacing: Theme.spacing.small
 
-                    LogosComboBox {
+                    AccountComboBox {
                         id: fundingPicker
+                        objectName: "depositFundingPicker"
                         Layout.fillWidth: true
                         placeholderText: qsTr("Account…")
                         model: root.accountRows
-                        textRole: "label"
-                        valueRole: "address"
-                        currentIndex: -1
+                        address: d.pendingFundingKey
+                        onPicked: function(address) { d.pendingFundingKey = address }
                     }
 
                     LogosButton {
                         text: qsTr("Add")
-                        enabled: fundingPicker.currentIndex >= 0
-                                 && !d.fundingHas(fundingPicker.currentValue)
+                        enabled: d.pendingFundingKey.length > 0
+                                 && !d.fundingHas(d.pendingFundingKey)
                         onClicked: {
-                            d.addFundingKey(String(fundingPicker.currentValue || ""),
-                                            fundingPicker.currentText)
-                            fundingPicker.currentIndex = -1
+                            d.addFundingKey(d.pendingFundingKey, fundingPicker.currentText)
+                            d.pendingFundingKey = ""
                         }
                     }
                 }
@@ -685,10 +701,12 @@ ColumnLayout {
             onClicked: d.goNext()
         }
         // Step 2: Confirm & submit
+        // An account can leave the list after its step was passed.
         LogosButton {
+            objectName: "depositConfirmButton"
             text: qsTr("Confirm & deposit")
             visible: d.step === 2
-            enabled: root.nodeRunning
+            enabled: root.nodeRunning && d.stepValid(0) && d.stepValid(1)
             onClicked: d.submit()
         }
         // Step 3: New deposit (after completion)

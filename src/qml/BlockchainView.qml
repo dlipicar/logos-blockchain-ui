@@ -143,9 +143,11 @@ Rectangle {
 
         // Setup opens underneath, and the config stays Stale until a new one is
         // chosen, so the dialog has to step aside itself.
+        // A new node, as the dialog says: first-run setup would generate onto the
+        // refused config's path.
         onStartFreshRequested: {
             configUpgradeDialog.dismiss()
-            root.openSetup()
+            root.openSetup(true)
         }
     }
 
@@ -220,8 +222,11 @@ Rectangle {
             if (root.backend.status === BlockchainBackend.Stopped
                     || root.backend.status === BlockchainBackend.Error)
                 configUpgradeDialog.rearm()
-            if (root.backend.status === BlockchainBackend.Running)
+            if (root.backend.status === BlockchainBackend.Running) {
                 _d.captureConfigBaseline()
+                // A switch failure belongs to the run it happened in.
+                _d.autoClaimMessage = ""
+            }
         }
     }
 
@@ -367,6 +372,8 @@ Rectangle {
         property bool claimBusy: false
         property bool claimSuccess: false
         property string claimMessage: ""
+        // The auto-claim switch's own failures; manual claim keeps claimMessage.
+        property string autoClaimMessage: ""
 
         // Whether the open wizard run is creating a second node rather than
         // configuring the current one.
@@ -408,26 +415,34 @@ Rectangle {
         function setAutoClaim(enabled) {
             if (!root.backend)
                 return
-            _d.claimMessage = ""
+            _d.autoClaimMessage = ""
             logos.watch(
                 enabled ? root.backend.powStartAutoClaim() : root.backend.powStopAutoClaim(),
                 function(result) {
                     if (!result.success) {
-                        _d.claimSuccess = false
-                        _d.claimMessage = enabled
+                        _d.autoClaimMessage = enabled
                             ? qsTr("Could not turn auto-claim on: %1").arg(_d.errorText(result.error))
                             : qsTr("Could not turn auto-claim off: %1").arg(_d.errorText(result.error))
                     }
                 },
-                function(error) {
-                    _d.claimSuccess = false
-                    _d.claimMessage = _d.errorText(error)
-                }
+                function(error) { _d.autoClaimMessage = _d.errorText(error) }
             )
         }
 
-        // An empty address lets the node pay whichever target is furthest below
-        // its threshold, which is the same choice auto-claim makes.
+        function saveAutoClaimTargets(targets) {
+            if (!root.backend)
+                return
+            logos.watch(
+                root.backend.powConfigureAndRestart(JSON.stringify({ auto_claim_targets: targets })),
+                function(result) {
+                    if (result.success)
+                        miningView.autoClaimSetupFinished()
+                    else
+                        miningView.autoClaimSetupFailed(_d.errorText(result.error))
+                },
+                function(error) { miningView.autoClaimSetupFailed(_d.errorText(error)) })
+        }
+
         function claimPowRewards(addressHex) {
             if (!root.backend)
                 return
@@ -952,12 +967,17 @@ Rectangle {
                     autoClaimTick: root.backend ? root.backend.autoClaimTick : 0
                     autoClaimTickUnit: root.backend ? root.backend.autoClaimTickUnit : ""
                     claimTargets: root.backend ? root.backend.powClaimTargets : []
+                    accountBalances: root.backend ? root.backend.accountBalances : ({})
 
                     claimBusy: _d.claimBusy
                     claimSuccess: _d.claimSuccess
                     claimMessage: _d.claimMessage
+                    autoClaimMessage: _d.autoClaimMessage
 
                     onClaimRequested: function(addressHex) { _d.claimPowRewards(addressHex) }
+                    onAutoClaimTargetsSaveRequested: function(targets) {
+                        _d.saveAutoClaimTargets(targets)
+                    }
                     onAutoClaimToggled: function(enabled) { _d.setAutoClaim(enabled) }
                     onHistoryPendingOnlyChanged: function(pendingOnly) {
                         if (root.backend)
