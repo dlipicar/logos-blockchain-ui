@@ -126,7 +126,8 @@ sections:
             # No peers and a 10 s bootstrap: online about 10 s after Start, and up
             # until stopped. With the unreachable peer, the node gives up on
             # catching up and shuts itself down about 20 s after starting.
-            isolated) cat > "$S/node/user_config.yaml" <<YAML
+            # isolated-off: the same, with auto-claim off (targets: []).
+            isolated|isolated-off) cat > "$S/node/user_config.yaml" <<YAML
           version: 0.4.0
           network:
             backend:
@@ -150,7 +151,9 @@ sections:
               max_threads: 1
               max_tickets_per_block: 1
           YAML
-              ;;
+              if [ "$2" = isolated-off ]; then
+                printf '  auto_claim:\n    targets: []\n' >> "$S/node/user_config.yaml"
+              fi ;;
             *) echo "mk.sh: unknown variant $2" >&2; exit 2 ;;
           esac
           if [ "${3:-}" != nosettings ]; then
@@ -165,7 +168,7 @@ sections:
           SH
           ls -R "$B"
         code_block: |
-          sh /tmp/bcui-scenarios/mk.sh <scenario> valid|targets-off|isolated|removed-setting|no-keystore|garbage|newer [nosettings]
+          sh /tmp/bcui-scenarios/mk.sh <scenario> valid|targets-off|isolated|isolated-off|removed-setting|no-keystore|garbage|newer [nosettings]
 
   # ── Row 2 ──────────────────────────────────────────────────────────────────
   - title: "Row 2: no config → Advanced → Generate"
@@ -1422,12 +1425,13 @@ sections:
       up opens the target editor, starting from the node's default (PoWClaim,
       up to 2 TestToken). Save writes the targets, closes the dialog and
       restarts the node, which reads them when it starts and arms auto-claim by
-      itself once it is online. Mining that was off stays off. pow_status needs
-      an online node, so its answer is handed in; the save and the restart are
-      real.
+      itself once it is online. Mining that was off stays off. The node has no
+      peers, so it stays up through the restart (one with only an unreachable
+      peer shuts itself down after about 20 s). pow_status's answer is handed
+      in; the save and the restart are real.
     steps:
       - title: "A config with auto-claim off, chosen"
-        run: "sh /tmp/bcui-scenarios/mk.sh setup-ac targets-off"
+        run: "sh /tmp/bcui-scenarios/mk.sh setup-ac isolated-off"
       - title: "Start, set up auto-claim, Save & restart"
         ui_test:
           launch: "nix run github:logos-blockchain/logos-blockchain-ui{release} --no-write-lock-file -- --height 1000 --user-dir /tmp/bcui-scenarios/setup-ac/user"
@@ -2084,6 +2088,40 @@ sections:
               find_value: "transferView"
               property: "overBalance"
               value: false
+
+  - title: "A node that can't reach its peers stops by itself, and the app says so"
+    step: true
+    text: |
+      With every bootstrap peer unreachable, the node gives up catching up
+      and shuts itself down about 20 s after starting ("Initial Block
+      Download failed: AllPeersFailed. Initiating graceful shutdown"). The
+      module keeps answering, with errors, so the app used to go on showing
+      it as running. Now a failed status check reads the node's log: its own
+      shutdown line, from this run, means it stopped. The app stops its side
+      too, says why, and offers Start again.
+    steps:
+      - title: "A valid config, whose one peer is unreachable"
+        run: "sh /tmp/bcui-scenarios/mk.sh selfstop valid"
+      - title: "Start, and wait for the node to give up"
+        ui_test:
+          launch: "nix run github:logos-blockchain/logos-blockchain-ui{release} --no-write-lock-file -- --height 1000 --user-dir /tmp/bcui-scenarios/selfstop/user"
+          qt_mcp: "result-mcp"
+          build_timeout: 3600
+          launch_timeout: 3600
+          tests:
+            - *loaded
+            - *start
+            - *running
+            - name: "The app says it stopped, and why"
+              action: wait_for
+              texts: ["The node stopped by itself. Can't reach the configured peers. Check your internet connection; if it keeps happening, the peers in the config may be out of date."]
+              timeout: 90000
+            - name: "Start is offered"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "nodeRunButton"
+              property: "text"
+              value: "Start Node"
 
   - title: "Account pickers: Transfer, Channel Deposit, the Fund step"
     step: true

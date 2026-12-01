@@ -257,6 +257,14 @@ private:
     // the liveness timer cannot drift into telling different stories.
     void declareModuleGone();
     const Rule* scanNodeLog() const;
+    // The newest kLogTailBytes of the node log, line by line, oldest first.
+    QStringList nodeLogTailLines() const;
+    // Whether the node logged its own shutdown since this run started.
+    bool nodeShutDownItself() const;
+    QDateTime m_runStartedAt;
+    bool m_selfStopTried = false;
+    // Why the node stopped by itself, said once the reconciling stop lands.
+    QString m_selfStopReason;
     QString newestNodeLogPath() const;
 
     // One reading of the node's `mode`, debounced. Rising is immediate — good

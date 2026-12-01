@@ -386,7 +386,8 @@ const BlockchainBackend::Rule kRules[] = {
     {"Unrecognized fields",    QT_TR_NOOP("Config couldn't be parsed. Regenerate it."),   false, P::RootCause},
 
     // A roll-up: it says every peer failed, not why. Beaten by any root cause.
-    {"AllPeersFailed",         QT_TR_NOOP("Can't reach the configured peers."),           false, P::Summary},
+    {"AllPeersFailed",         QT_TR_NOOP("Can't reach the configured peers. Check your internet connection; if it keeps happening, the peers in the config may be out of date."),
+                                                                                          false, P::Summary},
 
     {"crashed (signal",        QT_TR_NOOP("Node crashed. Reset chain state to recover."), false, P::Consequence},
     {"panicked",               QT_TR_NOOP("Node crashed. Reset chain state to recover."), false, P::Consequence},
@@ -696,16 +697,16 @@ void BlockchainBackend::applyOnlineReading(bool modeOnline)
 
 // Tail the node's newest log and map a known signature to a cause. Null when
 // nothing recognisable is found (the caller then keeps the original message).
-const BlockchainBackend::Rule* BlockchainBackend::scanNodeLog() const
+QStringList BlockchainBackend::nodeLogTailLines() const
 {
     QFile f(newestNodeLogPath());
     if (f.fileName().isEmpty() || !f.open(QIODevice::ReadOnly))
-        return nullptr;
+        return {};
 
     const qint64 size = f.size();
     const qint64 tail = qMin<qint64>(size, kLogTailBytes);
     if (!f.seek(size - tail))
-        return nullptr;
+        return {};
     QByteArray buf = f.readAll();
 
     // A mid-file seek can land inside a multi-byte sequence; drop the partial
@@ -713,12 +714,43 @@ const BlockchainBackend::Rule* BlockchainBackend::scanNodeLog() const
     if (tail < size)
         buf = buf.mid(buf.indexOf('\n') + 1);
 
+    return QString::fromUtf8(buf).split(QLatin1Char('\n'));
+}
+
+// The node gives up by itself when it can't catch up ("Initial Block Download
+// failed: ... Initiating graceful shutdown") while the module keeps answering,
+// with errors, so nothing else notices. Only a line from this run counts: the
+// log file is appended across runs.
+bool BlockchainBackend::nodeShutDownItself() const
+{
+    static const QRegularExpression stamp(QStringLiteral(
+        "(\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d)(?:\\.(\\d{1,3})\\d*)?Z"));
+    const QStringList lines = nodeLogTailLines();
+    for (int i = lines.size() - 1; i >= 0; --i) {
+        if (!lines.at(i).contains(QLatin1String("Initiating graceful shutdown")))
+            continue;
+        const QRegularExpressionMatch m = stamp.match(lines.at(i));
+        const QDateTime at = m.hasMatch()
+            ? QDateTime::fromString(
+                  QStringLiteral("%1.%2Z").arg(m.captured(1), m.captured(2).leftJustified(3, '0')),
+                  Qt::ISODateWithMs)
+            : QDateTime();
+        return at.isValid() && m_runStartedAt.isValid() && at >= m_runStartedAt;
+    }
+    return false;
+}
+
+const BlockchainBackend::Rule* BlockchainBackend::scanNodeLog() const
+{
+    const QStringList lines = nodeLogTailLines();
+    if (lines.isEmpty())
+        return nullptr;
+
     // Once something matches, keep looking back this far for a more specific
     // verdict — the reason a node died is logged just before the crash. Bounded
     // so a stale cause from an earlier run in the same tail can't win.
     constexpr int kLookbackLines = 300;
 
-    const QStringList lines = QString::fromUtf8(buf).split(QLatin1Char('\n'));
     const Rule* best = nullptr;
     int bestLine = -1;
 
@@ -2660,6 +2692,19 @@ QVariantMap BlockchainBackend::getCryptarchiaInfo()
                 clearStake();
             }
         }
+    } else if (status() == Running && !m_selfStopTried && nodeShutDownItself()) {
+        // The module still holds the stopped node; stopping it reconciles both.
+        // Once per run: a stop that fails would otherwise be retried, toast and
+        // all, on every poll. A fresh scan: the cached diagnosis can predate the
+        // shutdown.
+        m_selfStopTried = true;
+        const Rule* cause = scanNodeLog();
+        m_selfStopReason = cause && !cause->recovering
+            ? tr("The node stopped by itself. %1").arg(tr(cause->message))
+            : tr("The node stopped by itself. Its log says why.");
+        // The view shows this reply's error over lastErrorMessage.
+        r.error = m_selfStopReason;
+        stopNode();
     } else if (r.error.toString().contains(QStringLiteral("Call failed"), Qt::CaseInsensitive)) {
         const Rule* cause = diagnoseNode();
         if (cause) {
@@ -3244,6 +3289,8 @@ void BlockchainBackend::startBlockchain()
     // Starting now renders lastErrorMessage, so clear the previous run's. The
     // config's verdict goes too: the file may have been fixed since.
     setLastErrorMessage(QString());
+    m_runStartedAt = QDateTime::currentDateTimeUtc();
+    m_selfStopTried = false;
     setConfigState(ConfigUnknown);
     setExpectedKeystorePath(QString());
     setPreUpgradeBackupPath(QString());
@@ -3311,6 +3358,7 @@ void BlockchainBackend::stopBlockchain()
 {
     m_restartPending = false;
     m_resumeMining = false;
+    m_selfStopReason.clear();
     stopNode();
 }
 
@@ -3380,6 +3428,7 @@ void BlockchainBackend::stopNode()
                 // the button comes back for another try.
                 self->m_restartPending = false;
                 self->m_resumeMining = false;
+                self->m_selfStopReason.clear();
                 emit self->stopFailed(r.error.toString());
                 self->setStatus(previous);
             }
@@ -3393,9 +3442,13 @@ void BlockchainBackend::finishStop()
 {
     if (!m_restartPending) {
         setStatus(Stopped);
+        if (!m_selfStopReason.isEmpty())
+            setLastErrorMessage(m_selfStopReason);
+        m_selfStopReason.clear();
         return;
     }
     m_restartPending = false;
+    m_selfStopReason.clear();
     startBlockchain();
 }
 
