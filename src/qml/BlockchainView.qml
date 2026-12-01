@@ -143,9 +143,11 @@ Rectangle {
 
         // Setup opens underneath, and the config stays Stale until a new one is
         // chosen, so the dialog has to step aside itself.
+        // A new node, as the dialog says: first-run setup would generate onto the
+        // refused config's path.
         onStartFreshRequested: {
             configUpgradeDialog.dismiss()
-            root.openSetup()
+            root.openSetup(true)
         }
     }
 

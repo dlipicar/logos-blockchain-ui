@@ -113,6 +113,9 @@ sections:
           cp "$F/keystore.yaml" "$S/node/keystore.yaml"
           case "$2" in
             valid) ;;
+            # A setting this release no longer has: refused as written for an
+            # older release.
+            removed-setting) printf 'legacy_setting: true\n' >> "$S/node/user_config.yaml" ;;
             # What 0.3.4–0.4.0's Advanced setup left behind: auto-claim off.
             targets-off) printf 'pow:\n  auto_claim:\n    targets: []\n' >> "$S/node/user_config.yaml" ;;
             # No peers and a 10 s bootstrap: online about 10 s after Start, and up
@@ -157,7 +160,7 @@ sections:
           SH
           ls -R "$B"
         code_block: |
-          sh /tmp/bcui-scenarios/mk.sh <scenario> valid|targets-off|isolated [nosettings]
+          sh /tmp/bcui-scenarios/mk.sh <scenario> valid|targets-off|isolated|removed-setting [nosettings]
 
   # ── Row 2 ──────────────────────────────────────────────────────────────────
   - title: "Row 2: no config → Advanced → Generate"
@@ -601,6 +604,165 @@ sections:
           grep -Fqx '    targets: []' /tmp/bcui-scenarios/r5b/node/node-2/user_config.yaml
           echo "row 5b on disk: node-2 off"
         expect_contains: ["row 5b on disk: node-2 off"]
+
+  # ── Row 9b ─────────────────────────────────────────────────────────────────
+  - title: "Row 9b: refused config in the data folder → Start fresh"
+    step: true
+    text: |
+      Start fresh opens the new-node setup, as Settings' Start a new node
+      does: it has Exit, and generates into `node-2/` beside the refused
+      config rather than onto its path. It used to open first-run setup,
+      whose Quick start then failed with "User configuration file exists"
+      (#111). The refused config and its keystore are left as they are.
+    steps:
+      - title: "Clean slate"
+        run: "rm -rf /tmp/bcui-scenarios/r9b"
+      - title: "Launch once, so the module makes its data folder"
+        ui_test:
+          launch: "nix run github:logos-blockchain/logos-blockchain-ui{release} --no-write-lock-file -- --height 1000 --user-dir /tmp/bcui-scenarios/r9b/user"
+          qt_mcp: "result-mcp"
+          build_timeout: 3600
+          launch_timeout: 3600
+          tests:
+            - *loaded
+      - title: "A refused config at the data folder's path, chosen"
+        run: |
+          set -eu; B=/tmp/bcui-scenarios; D=$(sh $B/datadir.sh r9b); [ -n "$D" ]
+          sed "s#@DIR@#$D#g" $B/fixtures/node-0.4.0/user_config.yaml.in > "$D/user_config.yaml"
+          printf 'legacy_setting: true\n' >> "$D/user_config.yaml"
+          cp $B/fixtures/node-0.4.0/keystore.yaml "$D/"
+          printf '[General]\nuserConfigPath=%s\n' "$D/user_config.yaml" > $B/r9b/user/BlockchainUI/settings.ini
+          echo "placed at $D"
+      - title: "Start, Start fresh, a new node through to Start"
+        ui_test:
+          launch: "nix run github:logos-blockchain/logos-blockchain-ui{release} --no-write-lock-file -- --height 1000 --user-dir /tmp/bcui-scenarios/r9b/user"
+          qt_mcp: "result-mcp"
+          build_timeout: 3600
+          launch_timeout: 3600
+          tests:
+            - *loaded
+            - *start
+            - &refused-stale
+              name: "Refused as an old config"
+              action: wait_for
+              texts: ["This config is from an older release, so the node can't start with it."]
+              timeout: 30000
+            - name: "The dialog is up"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "configUpgradeDialog"
+              property: "visible"
+              value: true
+            - &start-fresh
+              name: "Start fresh"
+              action: click_object
+              find_by: "objectName"
+              find_value: "configStartFreshButton"
+            - *pause-step
+            - name: "The dialog steps aside"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "configUpgradeDialog"
+              property: "visible"
+              value: false
+            - &not-first-run
+              name: "Not first-run setup"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "onboardingWelcome"
+              property: "visible"
+              value: false
+            - *exit-offered
+            - *will-generate
+            - *test-net-peer
+            - *advance
+            - *pause-generate
+            - *on-keys
+            - *ack-keys
+            - *advance
+            - *pause-step
+            - *on-fund
+            - *auto-claim-on
+            - *advance
+            - *running
+      - title: "On disk: node-2 beside the untouched refused config; the app saved it"
+        run: |
+          set -eu; D=$(sh /tmp/bcui-scenarios/datadir.sh r9b); [ -n "$D" ]
+          grep -q '^legacy_setting: true' "$D/user_config.yaml"
+          test -f "$D/node-2/user_config.yaml"; test -f "$D/node-2/keystore.yaml"
+          if cmp -s "$D/keystore.yaml" "$D/node-2/keystore.yaml"; then echo "same keystore"; exit 1; fi
+          grep -Fqx "userConfigPath=$D/node-2/user_config.yaml" /tmp/bcui-scenarios/r9b/user/BlockchainUI/settings.ini
+          echo "row 9b on disk: ok"
+        expect_contains: ["row 9b on disk: ok"]
+      - title: "Second launch: on node-2, which runs"
+        ui_test:
+          launch: "nix run github:logos-blockchain/logos-blockchain-ui{release} --no-write-lock-file -- --height 1000 --user-dir /tmp/bcui-scenarios/r9b/user"
+          qt_mcp: "result-mcp"
+          build_timeout: 3600
+          launch_timeout: 3600
+          tests:
+            - *loaded
+            - *on-dashboard
+            - *start
+            - *running
+
+  # ── Row 9d ─────────────────────────────────────────────────────────────────
+  - title: "Row 9d: Start fresh → leave before generating"
+    step: true
+    text: |
+      The new-node setup Start fresh opens has Exit, which goes back to the
+      node view on the refused config with nothing written. First-run setup,
+      which it used to open, had no way out but quitting the app.
+    steps:
+      - title: "A refused config, chosen"
+        run: "sh /tmp/bcui-scenarios/mk.sh r9d removed-setting"
+      - title: "Start fresh, then Exit"
+        ui_test:
+          launch: "nix run github:logos-blockchain/logos-blockchain-ui{release} --no-write-lock-file -- --height 1000 --user-dir /tmp/bcui-scenarios/r9d/user"
+          qt_mcp: "result-mcp"
+          build_timeout: 3600
+          launch_timeout: 3600
+          tests:
+            - *loaded
+            - *start
+            - *refused-stale
+            - *start-fresh
+            - *pause-step
+            - *not-first-run
+            - *exit-offered
+            - name: "Exit"
+              action: click_object
+              find_by: "objectName"
+              find_value: "onboardingExitButton"
+            - *pause-step
+            - *on-dashboard
+            - &same-refused-file
+              name: "Still on the refused config"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "settingsUserConfigField"
+              property: "text"
+              value: "/tmp/bcui-scenarios/r9d/node/user_config.yaml"
+      - title: "On disk: nothing generated"
+        run: |
+          set -eu; N=/tmp/bcui-scenarios/r9d/node
+          test ! -e "$N/node-2"
+          grep -q '^legacy_setting: true' "$N/user_config.yaml"
+          grep -Fqx "userConfigPath=$N/user_config.yaml" /tmp/bcui-scenarios/r9d/user/BlockchainUI/settings.ini
+          echo "row 9d on disk: nothing written"
+        expect_contains: ["row 9d on disk: nothing written"]
+      - title: "Second launch: the refused config again"
+        ui_test:
+          launch: "nix run github:logos-blockchain/logos-blockchain-ui{release} --no-write-lock-file -- --height 1000 --user-dir /tmp/bcui-scenarios/r9d/user"
+          qt_mcp: "result-mcp"
+          build_timeout: 3600
+          launch_timeout: 3600
+          tests:
+            - *loaded
+            - *on-dashboard
+            - *same-refused-file
+            - *start
+            - *refused-stale
 
   # ── Claim account ──────────────────────────────────────────────────────────
   - title: "Claim account C1–C6: what the box shows, what Claim sends"
