@@ -621,6 +621,67 @@ sections:
           echo "row 5b on disk: node-2 off"
         expect_contains: ["row 5b on disk: node-2 off"]
 
+  # ── Row 6 ──────────────────────────────────────────────────────────────────
+  - title: "Row 6: the database folder Settings offers to reset"
+    step: true
+    text: |
+      Settings' Reset the database says to stop the node, delete the folder
+      shown, and start again. It looked for `db` or `state/db`, so it never
+      found a 0.4.0 node's database (`db-v2`) and said there was none yet. It
+      now finds the `db*` folder written to last, in both layouts: inside
+      `state/` (the node's defaults) and beside it (an absolute storage path,
+      which the nodes the app creates have). It also refreshes when the node
+      starts or stops, since the database appears on the first run, and shows
+      the database, not the node's folder, after a relaunch.
+    steps:
+      - title: "A valid config, already chosen"
+        run: "sh /tmp/bcui-scenarios/mk.sh r6 valid"
+      - title: "Run the node once: the database is inside state/"
+        ui_test:
+          launch: "nix run github:logos-blockchain/logos-blockchain-ui{release} --no-write-lock-file -- --height 1000 --user-dir /tmp/bcui-scenarios/r6/user"
+          qt_mcp: "result-mcp"
+          build_timeout: 3600
+          launch_timeout: 3600
+          tests:
+            - *loaded
+            - *start
+            - *running
+            - name: "(the node writes its database)"
+              action: sleep
+              ms: 5000
+            - name: "Stop"
+              action: click_object
+              find_by: "objectName"
+              find_value: "nodeRunButton"
+            - *stopped
+            - name: "Settings shows the node's database"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "settingsDatabasePath"
+              property: "value"
+              value: "/tmp/bcui-scenarios/r6/node/state/db-v2"
+      - title: "Beside state/, with an older database left inside it"
+        run: |
+          set -eu; N=/tmp/bcui-scenarios/r6/node
+          rm -rf "$N/state/db-v2"; mkdir -p "$N/state/db"
+          sleep 1; mkdir -p "$N/db-v2"
+          echo "laid out"
+      - title: "Settings shows the one written last, beside state/"
+        ui_test:
+          launch: "nix run github:logos-blockchain/logos-blockchain-ui{release} --no-write-lock-file -- --height 1000 --user-dir /tmp/bcui-scenarios/r6/user"
+          qt_mcp: "result-mcp"
+          build_timeout: 3600
+          launch_timeout: 3600
+          tests:
+            - *loaded
+            - *pause-short
+            - name: "The database written last, beside state/"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "settingsDatabasePath"
+              property: "value"
+              value: "/tmp/bcui-scenarios/r6/node/db-v2"
+
   # ── Row 9b ─────────────────────────────────────────────────────────────────
   - title: "Row 9b: refused config in the data folder → Start fresh"
     step: true
@@ -2517,9 +2578,9 @@ sections:
 
   - title: "Not covered here"
     text: |
-      - **Config states this release still mishandles** (a missing keystore,
-        unreadable or newer configs, a forgotten config, Settings' database
-        reset): their rows join with their fixes.
+      - **States still mishandled**: a config the app forgot although it is in
+        its data folder (#114), and where Start fresh and Start a new node put
+        the new node (#115). Their rows join with their fixes.
       - **A real claim**: paying out needs an online node with mined tickets;
         the claim box is checked with pow_status's answers handed in directly.
       - **The Mining tab with an online node**, where targets show up through

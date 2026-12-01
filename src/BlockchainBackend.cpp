@@ -1106,6 +1106,12 @@ BlockchainBackend::BlockchainBackend(LogosAPI* logosAPI, QObject* parent)
         }
     });
 
+    // The database appears on a node's first run, and a start or stop is when
+    // it can have changed.
+    connect(this, &BlockchainBackendSimpleSource::statusChanged, this, [this]() {
+        setNodeDataDir(nodeDatabaseDir());
+    });
+
     // A node that isn't running has no blend role. Acquiring one is driven from
     // getCryptarchiaInfo, which is where the readiness edge is visible.
     connect(this, &BlockchainBackendSimpleSource::statusChanged, this, [this]() {
@@ -1440,7 +1446,7 @@ void BlockchainBackend::resolveNodePid()
 //
 // Unlike CPU and memory this is NOT covered by liblogos-co#219: nothing in the
 // stack measures disk, so this stays after that lands.
-QString BlockchainBackend::nodeDataDir() const
+QString BlockchainBackend::nodeFolder() const
 {
     const QString cfg = userConfig();
     if (cfg.trimmed().isEmpty())
@@ -1467,25 +1473,50 @@ QString BlockchainBackend::nodeDataDir() const
 // answer "how much is this node keeping" rather than to reconcile with df.
 // Where the chain database really is, resolved rather than assumed.
 //
-// Basecamp's generate_user_config writes storage_path ABSOLUTE, which discards
-// the node's own state.base_folder / storage.folder_name composition, so the db
-// lands at <base>/db. Standalone and the CLI omit that routing and keep the
-// defaults, which compose to <base>/state/db. Same app, two layouts — so this
-// looks for the one that exists instead of naming a path the user may not have.
+// An absolute storage_path (Basecamp's generated configs, and every node the
+// app creates) discards the node's own state.base_folder / storage.folder_name
+// composition, so the db sits beside state/; the defaults put it inside. The
+// folder's name carries the node's state version (db, db-v2, ...), and other
+// releases' folders are left behind, older or newer, so this takes the db* in
+// either place that was written to last: the one this node uses.
 //
-// Empty when neither is there: the node has not run yet, and there is nothing
-// to delete.
+// The config's own folder first. Its parent only when that folder is not one
+// of the app's node-N folders: those are self-contained, and a new one that
+// has not run yet would otherwise get the first node's database to delete.
+//
+// Empty when none is there: the node has not run yet, and there is nothing to
+// delete.
 QString BlockchainBackend::nodeDatabaseDir() const
 {
-    const QString base = nodeDataDir();
-    if (base.isEmpty())
+    const QString cfg = userConfig().trimmed();
+    if (cfg.isEmpty())
         return {};
-    const QDir dir(base);
-    for (const QString& candidate : {QStringLiteral("db"), QStringLiteral("state/db")}) {
-        if (dir.exists(candidate))
-            return QDir::toNativeSeparators(dir.filePath(candidate));
-    }
-    return {};
+    const QString local = toLocalPath(cfg);
+    const QDir configDir = QFileInfo(local.isEmpty() ? cfg : local).absoluteDir();
+
+    static const QRegularExpression dbName(QStringLiteral("^db(?:-v\\d+)?$"));
+    const auto newestIn = [](const QDir& base) {
+        QString best;
+        QDateTime bestWritten;
+        for (const QDir& dir : {base, QDir(base.filePath(QStringLiteral("state")))}) {
+            for (const QFileInfo& db : dir.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+                if (!dbName.match(db.fileName()).hasMatch())
+                    continue;
+                if (best.isEmpty() || db.lastModified() > bestWritten) {
+                    bestWritten = db.lastModified();
+                    best = db.absoluteFilePath();
+                }
+            }
+        }
+        return best;
+    };
+
+    QString found = newestIn(configDir);
+    static const QRegularExpression numbered(QStringLiteral("^node-\\d+$"));
+    QDir parent = configDir;
+    if (found.isEmpty() && !numbered.match(configDir.dirName()).hasMatch() && parent.cdUp())
+        found = newestIn(parent);
+    return found.isEmpty() ? QString() : QDir::toNativeSeparators(found);
 }
 
 // The keystore, under the default name the CLI uses (keys.rs: default_value =
@@ -1511,7 +1542,7 @@ QString BlockchainBackend::nodeKeystorePath() const
             return besideConfig;
     }
 
-    return keystoreIn(nodeDataDir());
+    return keystoreIn(nodeFolder());
 }
 
 // Bootstrap peers, from this module's own metadata.json.
@@ -1702,7 +1733,7 @@ void BlockchainBackend::refreshDiskUsage()
     if (m_diskSampled.isValid() && m_diskSampled.elapsed() < kDiskSampleIntervalMs)
         return;
 
-    const QString base = nodeDataDir();
+    const QString base = nodeFolder();
     if (base.isEmpty()) {
         setNodeDiskUsedMb(-1.0);
         setNodeDiskFreeMb(-1.0);
@@ -3672,7 +3703,7 @@ QString BlockchainBackend::nextNodeFolder() const
 {
     static const QRegularExpression numbered(QStringLiteral("^node-\\d+$"));
 
-    QString root = nodeDataDir();
+    QString root = nodeFolder();
     if (root.isEmpty()) {
         const QString cfg = toLocalPath(userConfig().trimmed());
         if (cfg.isEmpty())
