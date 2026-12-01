@@ -140,6 +140,7 @@ Rectangle {
                                   : BlockchainBackend.ConfigUnknown
         hasKeystore: !!root.backend && root.backend.nodeKeystorePath.length > 0
         refusalReason: root.backend ? root.backend.lastErrorMessage : ""
+        keystorePath: root.backend ? root.backend.expectedKeystorePath : ""
 
         // Setup opens underneath, and the config stays Stale until a new one is
         // chosen, so the dialog has to step aside itself.
@@ -257,6 +258,8 @@ Rectangle {
             return qsTr("This config is from an older release, so the node can't start with it.")
         if (root.backend.configState === BlockchainBackend.ConfigUnreadable)
             return qsTr("This config can't be read, so the node can't start.")
+        if (root.backend.configState === BlockchainBackend.ConfigKeystoreMissing)
+            return qsTr("This config's keystore is missing, so the node can't start.")
         switch (root.backend.status) {
         case BlockchainBackend.Running:
             return monitor.synced ? "" : qsTr("The node is still catching up.")
@@ -279,7 +282,8 @@ Rectangle {
             return LogosNotice.Error
         if (root.backend && root.backend.configState === BlockchainBackend.ConfigStale)
             return LogosNotice.Info
-        if (root.backend && root.backend.configState === BlockchainBackend.ConfigUnreadable)
+        if (root.backend && (root.backend.configState === BlockchainBackend.ConfigUnreadable
+                             || root.backend.configState === BlockchainBackend.ConfigKeystoreMissing))
             return LogosNotice.Error
         if (root.backend && root.backend.status === BlockchainBackend.Error)
             return LogosNotice.Error
@@ -672,11 +676,8 @@ Rectangle {
                             root.backend.stopBlockchain()
                             return
                         }
-                        if (root.backend.configState === BlockchainBackend.ConfigStale
-                                || root.backend.configState === BlockchainBackend.ConfigUnreadable) {
-                            configUpgradeDialog.rearm()
-                            return
-                        }
+                        // A refused config is tried again too: the file may have
+                        // been fixed since, and if not the dialog comes back.
                         root.backend.startBlockchain()
                     }
                 }

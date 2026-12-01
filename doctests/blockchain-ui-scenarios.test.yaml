@@ -116,6 +116,7 @@ sections:
             # A setting this release no longer has: refused as written for an
             # older release.
             removed-setting) printf 'legacy_setting: true\n' >> "$S/node/user_config.yaml" ;;
+            no-keystore) rm "$S/node/keystore.yaml" ;;
             # What 0.3.4–0.4.0's Advanced setup left behind: auto-claim off.
             targets-off) printf 'pow:\n  auto_claim:\n    targets: []\n' >> "$S/node/user_config.yaml" ;;
             # No peers and a 10 s bootstrap: online about 10 s after Start, and up
@@ -160,7 +161,7 @@ sections:
           SH
           ls -R "$B"
         code_block: |
-          sh /tmp/bcui-scenarios/mk.sh <scenario> valid|targets-off|isolated|removed-setting [nosettings]
+          sh /tmp/bcui-scenarios/mk.sh <scenario> valid|targets-off|isolated|removed-setting|no-keystore [nosettings]
 
   # ── Row 2 ──────────────────────────────────────────────────────────────────
   - title: "Row 2: no config → Advanced → Generate"
@@ -771,6 +772,85 @@ sections:
             - *same-refused-file
             - *start
             - *refused-stale
+
+  # ── Row 10 ─────────────────────────────────────────────────────────────────
+  - title: "Row 10: a config whose keystore is missing → Start"
+    step: true
+    text: |
+      The node finds the config sound but not its keys. The dialog says the
+      keystore is missing, shows where the node looks for it, and says what
+      to do: copy a backed-up keystore there and Start again; Start fresh, a
+      new wallet, is the other way out. It used to call this config "written
+      for an older release". Here the keystore is put back while the dialog
+      is dismissed, and the next Start runs the node.
+    steps:
+      - title: "A good config, no keystore beside it"
+        run: "sh /tmp/bcui-scenarios/mk.sh r10 no-keystore"
+      - title: "Put the keystore back 40 s after the app has started"
+        run: |
+          S=/tmp/bcui-scenarios/r10
+          (until [ -d "$S/user/module_data/blockchain_module" ]; do sleep 1; done
+           sleep 40; cp /tmp/bcui-scenarios/fixtures/node-0.4.0/keystore.yaml "$S/node/") \
+            >/dev/null 2>&1 &
+          echo "scheduled"
+      - title: "Start; the dialog; the keystore comes back; Start again"
+        ui_test:
+          launch: "nix run github:logos-blockchain/logos-blockchain-ui{release} --no-write-lock-file -- --height 1000 --user-dir /tmp/bcui-scenarios/r10/user"
+          qt_mcp: "result-mcp"
+          build_timeout: 3600
+          launch_timeout: 3600
+          tests:
+            - *loaded
+            - *start
+            - name: "Refused: the keystore is missing"
+              action: wait_for
+              texts: ["This config's keystore is missing, so the node can't start."]
+              timeout: 30000
+            - &dialog-up
+              name: "The dialog is up"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "configUpgradeDialog"
+              property: "visible"
+              value: true
+            - name: "It says the keystore is missing"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "configUpgradeDialog"
+              property: "title"
+              value: "This config's keystore is missing"
+            - name: "and where the node looks for it"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "configKeystorePath"
+              property: "value"
+              value: "/tmp/bcui-scenarios/r10/node/keystore.yaml"
+            - &start-fresh-offered
+              name: "Start fresh is the other way out"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "configStartFreshButton"
+              property: "visible"
+              value: true
+            - &not-now
+              name: "Not now"
+              action: click_object
+              find_by: "objectName"
+              find_value: "configUpgradeDismissButton"
+            - name: "(the keystore is put back meanwhile)"
+              action: sleep
+              ms: 50000
+            - *start
+            - *running
+            - name: "(Stop Node shows while starting too: wait for a refusal)"
+              action: sleep
+              ms: 5000
+            - name: "No refusal: the node runs"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "configUpgradeDialog"
+              property: "visible"
+              value: false
 
   # ── Claim account ──────────────────────────────────────────────────────────
   - title: "Claim account C1–C6: what the box shows, what Claim sends"

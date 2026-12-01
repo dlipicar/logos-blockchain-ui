@@ -9,6 +9,8 @@ import Logos.Theme
 import Logos.Controls
 import Logos.BlockchainBackend 1.0
 
+import "../controls"
+
 // The refused-config conversation: one dialog with two faces, chosen by
 // `configState` alone.
 //
@@ -17,6 +19,10 @@ import Logos.BlockchainBackend 1.0
 //                     itself when it starts, so this one is older than that
 //                     and nothing here can rebuild it. Offer a fresh start.
 //   ConfigUnreadable  the file is not a usable config at all. Nothing to offer.
+//   ConfigKeystoreMissing
+//                     a sound config whose keystore is not where the node
+//                     looks. Putting it back fixes it; Start fresh is a new
+//                     wallet.
 //
 // Every other configState leaves it hidden.
 LogosWarningDialog {
@@ -31,6 +37,8 @@ LogosWarningDialog {
 
     // The node's own words for why it refused the config
     property string refusalReason: ""
+    // Where the node looked for the keystore, for ConfigKeystoreMissing.
+    property string keystorePath: ""
 
     signal startFreshRequested()
 
@@ -46,18 +54,27 @@ LogosWarningDialog {
 
         readonly property bool stale: root.configState === BlockchainBackend.ConfigStale
         readonly property bool unreadable: root.configState === BlockchainBackend.ConfigUnreadable
+        readonly property bool keystoreMissing:
+            root.configState === BlockchainBackend.ConfigKeystoreMissing
 
-        readonly property bool shouldShow: d.stale || d.unreadable
+        readonly property bool shouldShow: d.stale || d.unreadable || d.keystoreMissing
         readonly property real maxHeight: d.hostOverlay
             ? d.hostOverlay.height - 2 * Theme.spacing.xxlarge
             : 600
 
         readonly property string heading:
               d.unreadable ? qsTr("This config can't be read")
-                           : qsTr("This config can't be updated")
+            : d.keystoreMissing ? qsTr("This config's keystore is missing")
+            : qsTr("This config can't be updated")
 
         readonly property string body:
               d.unreadable ? root.refusalReason
+            : d.keystoreMissing
+              ? qsTr("The node keeps this config's keys in a keystore file, and it isn't "
+                     + "where the node looks for it. If you backed it up (Back up your keys "
+                     + "saves a copy), copy that file to the path below as keystore.yaml, then "
+                     + "Start the node again. Without it, Start fresh creates a new node with "
+                     + "a new keystore: a new wallet.")
             : qsTr("It was written for a release older than the one this version "
                    + "upgrades from, so the node won't start with it. Starting fresh "
                    + "creates a new node in its own folder, with a new keystore — a "
@@ -68,11 +85,12 @@ LogosWarningDialog {
 
         readonly property color accent:
               d.unreadable ? Theme.palette.error
-                           : Theme.palette.primary
+            : d.keystoreMissing ? Theme.palette.warning
+            : Theme.palette.primary
 
         readonly property url icon:
-              d.unreadable ? LogosIcons.warning
-                           : LogosIcons.info
+              d.unreadable || d.keystoreMissing ? LogosIcons.warning
+                                                : LogosIcons.info
     }
 
     onConfigStateChanged: d.dismissed = false
@@ -104,6 +122,15 @@ LogosWarningDialog {
             color: Theme.palette.textSecondary
             font.pixelSize: Theme.typography.secondaryText
         }
+
+        HashRow {
+            objectName: "configKeystorePath"
+            Layout.fillHeight: false
+            visible: d.keystoreMissing
+            label: qsTr("Keystore")
+            labelWidth: 72
+            value: root.keystorePath
+        }
     }
 
     leftActions: [
@@ -118,7 +145,7 @@ LogosWarningDialog {
         LogosButton {
             objectName: "configStartFreshButton"
             variant: LogosButton.Variant.Primary
-            visible: d.stale
+            visible: d.stale || d.keystoreMissing
             text: qsTr("Start fresh")
             onClicked: root.startFreshRequested()
         }

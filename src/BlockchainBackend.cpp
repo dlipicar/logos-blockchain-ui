@@ -50,8 +50,9 @@ const QString BlockchainBackend::MODULES_STATE_MODULE_NAME =
 // complete.
 struct ConfigVerdict {
     QString message;
-    // Written for an older release, as opposed to not a config at all.
-    bool stale = false;
+    BlockchainBackend::ConfigState state = BlockchainBackend::ConfigUnreadable;
+    // The keystore path, for ConfigKeystoreMissing.
+    QString path;
 };
 
 static ConfigVerdict classifyConfigError(const QString& message);
@@ -66,7 +67,8 @@ void BlockchainBackend::setError(const QString& message)
     const ConfigVerdict verdict = classifyConfigError(message);
     if (!verdict.message.isEmpty()) {
         qWarning().noquote() << "BlockchainBackend: -> config rejected:" << verdict.message;
-        setConfigState(verdict.stale ? ConfigStale : ConfigUnreadable);
+        setConfigState(verdict.state);
+        setExpectedKeystorePath(verdict.path);
         setLastErrorMessage(verdict.message);
         setNodeRecovering(false);
         setStatus(Error);
@@ -430,31 +432,40 @@ static ConfigVerdict classifyConfigError(const QString& message)
 
     const QString detail = message.mid(at + kParseFailed.size()).trimmed();
 
+    // Without its keystore every key-derived field is missing, so the node's
+    // first complaint is some field; its note says why.
+    static const QRegularExpression noKeystore(QStringLiteral("\\(no keystore at (.+)\\)\\s*$"));
+    if (const QRegularExpressionMatch m = noKeystore.match(detail); m.hasMatch()) {
+        return {QObject::tr("The keystore for this config is missing: %1").arg(m.captured(1)),
+                BlockchainBackend::ConfigKeystoreMissing, m.captured(1)};
+    }
+
     if (detail.startsWith(QLatin1String("Unrecognized fields"))) {
         const QStringList fields = unknownConfigFields(detail);
         if (fields.isEmpty()) {
             return {QObject::tr("This config was written for an older version and has settings "
                                 "this one no longer recognises."),
-                    true};
+                    BlockchainBackend::ConfigStale};
         }
         return {QObject::tr("This config was written for an older version. These settings no "
                             "longer exist: %1").arg(fields.join(QStringLiteral(", "))),
-                true};
+                BlockchainBackend::ConfigStale};
     }
 
     if (detail.startsWith(QLatin1String("missing field"))) {
         return {QObject::tr("This config is missing a setting this version requires: %1")
                     .arg(detail),
-                true};
+                BlockchainBackend::ConfigStale};
     }
     if (detail.startsWith(QLatin1String("invalid type"))) {
         return {QObject::tr("A setting in this config has the wrong type for this version: %1")
                     .arg(detail),
-                true};
+                BlockchainBackend::ConfigStale};
     }
 
     // Not a version mismatch: hand-edited, truncated, or a stale !include.
-    return {QObject::tr("This config file could not be read: %1").arg(detail), false};
+    return {QObject::tr("This config file could not be read: %1").arg(detail),
+            BlockchainBackend::ConfigUnreadable};
 }
 
 // The module routes logs to "<persistence>/logs" while the config goes to
@@ -3210,8 +3221,11 @@ void BlockchainBackend::startBlockchain()
     }
     setNodeModuleReachable(true);
 
-    // Starting now renders lastErrorMessage, so clear the previous run's.
+    // Starting now renders lastErrorMessage, so clear the previous run's. The
+    // config's verdict goes too: the file may have been fixed since.
     setLastErrorMessage(QString());
+    setConfigState(ConfigUnknown);
+    setExpectedKeystorePath(QString());
     setNodeRecovering(false);
     // The streams are resubscribed below, so last run's progress and end-of-
     // stream verdict must not carry over into this one.
@@ -3264,8 +3278,7 @@ void BlockchainBackend::startBlockchain()
                 });
             } else {
                 self->setError(r.error.toString());
-                if (self->configState() == ConfigStale
-                        || self->configState() == ConfigUnreadable) {
+                if (self->configState() != ConfigOk && self->configState() != ConfigUnknown) {
                     self->stopBlockchain();
                 }
             }

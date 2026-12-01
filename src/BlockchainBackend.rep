@@ -10,7 +10,8 @@ class BlockchainBackend
     // node can say "off" this becomes one branch in refreshBlendRole().
     ENUM BlendRole { Unknown=0, Edge=1, Core=2, Inactive=3 }
 
-    ENUM ConfigState { ConfigUnknown=0, ConfigOk=1, ConfigStale=2, ConfigUnreadable=3 }
+    ENUM ConfigState { ConfigUnknown=0, ConfigOk=1, ConfigStale=2, ConfigUnreadable=3,
+                       ConfigKeystoreMissing=4 }
 
     PROP(BlockchainStatus status READONLY)
     PROP(BlendRole blendRole READONLY)
@@ -19,6 +20,9 @@ class BlockchainBackend
     PROP(bool useGeneratedConfig READWRITE)
     PROP(QString generatedUserConfigPath READONLY)
     PROP(ConfigState configState READONLY)
+    // Where the node looked for the keystore, while configState is
+    // ConfigKeystoreMissing.
+    PROP(QString expectedKeystorePath READONLY)
     PROP(QVariantMap configPowSection READONLY)
     PROP(QString nodeDataDir READONLY)
     PROP(QString nodeKeystorePath READONLY)
