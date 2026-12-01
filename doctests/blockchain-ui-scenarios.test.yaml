@@ -2425,7 +2425,9 @@ sections:
       while every target is met, and a threshold of 0 is refused. When the
       node has turned auto-claim off that way, switching it on asks to change
       the targets first: the same dialog, starting from the current targets.
-      No node runs; the view is handed the node's answers and the balances.
+      A target row names its account once, beside its address (it used to
+      repeat the short address before the full one). No node runs; the view
+      is handed the node's answers and the balances.
     steps:
       - title: "A valid config, node not started"
         run: "sh /tmp/bcui-scenarios/mk.sh met valid"
@@ -2462,7 +2464,7 @@ sections:
               find_by: "chainOnline"
               find_value: "false"
               property: "accounts"
-              value: [{address: "694dd7952307bb92bad3e431f2cbe486851e5a04034dd0840fe9c1546d18d027", name: "PoWClaim", label: "PoWClaim"}, {address: "06d7db1bbd589f48eab1d133de24e84b61976bfb1ba247c979a9759d7c63cd0d", name: "LeaderFunding", label: "LeaderFunding"}]
+              value: [{address: "694dd7952307bb92bad3e431f2cbe486851e5a04034dd0840fe9c1546d18d027", name: "PoWClaim", label: "PoWClaim · 694dd795…18d027"}, {address: "06d7db1bbd589f48eab1d133de24e84b61976bfb1ba247c979a9759d7c63cd0d", name: "LeaderFunding", label: "LeaderFunding · 06d7db1b…63cd0d"}]
             - name: "PoWClaim holds 2 TestToken, LeaderFunding nothing"
               action: set_property
               find_by: "chainOnline"
@@ -2487,6 +2489,13 @@ sections:
               action: wait_for
               texts: ["Already holds 2\u00a0TestToken: auto-claim won't pay this one."]
               timeout: 10000
+            - &row-name
+              name: "The row names its account once"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "setupPowTargetName"
+              property: "text"
+              value: "PoWClaim"
             - &all-met
               name: "The dialog says auto-claim would turn straight off"
               action: expect_property
@@ -2587,6 +2596,12 @@ sections:
               find_value: "autoClaimHint"
               property: "text"
               value: "Every target has reached the balance it stops at, so the node turned auto-claim off. Switch it on to change the targets."
+            - name: "The target row names the account once"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "claimTargetAccount"
+              property: "text"
+              value: "PoWClaim"
             - *switch-on
             - *pause-short
             - name: "It asks to change the targets first"
@@ -2614,6 +2629,7 @@ sections:
               find_value: "autoClaimSetupTargets"
               property: "targetCount"
               value: 1
+            - *row-name
             - *all-met
             - *save-off
             - *setup-cancel
