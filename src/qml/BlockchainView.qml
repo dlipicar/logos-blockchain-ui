@@ -893,6 +893,7 @@ Rectangle {
                     nodeOffReason: root.nodeOffReason
                     accountsModel: root.accountsModel
                     accountRows: root.backend ? root.backend.accountRows : []
+                    accountBalances: root.backend ? root.backend.accountBalances : ({})
                     nodeRunning: opPage.nodeRunning
                     lezChannelId: root.backend ? root.backend.lezChannelId : ""
 

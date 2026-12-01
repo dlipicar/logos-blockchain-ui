@@ -1994,6 +1994,97 @@ sections:
               property: "noteCount"
               value: 1
 
+  - title: "Transfer: the From account's balance is live"
+    step: true
+    text: |
+      "Available" and the check that blocks an amount over it used to read the
+      account list's copy of each balance, taken when the list was published
+      (before balances are fetched) and never refreshed. They now read the
+      live balances, so they follow a balance as it changes; an unknown
+      balance blocks nothing. No node runs: the view is handed the account
+      list and the balances.
+    steps:
+      - title: "A valid config, already chosen"
+        run: "sh /tmp/bcui-scenarios/mk.sh transfer valid"
+      - title: "Pick From, change its balance, watch Available"
+        ui_test:
+          launch: "nix run github:logos-blockchain/logos-blockchain-ui{release} --no-write-lock-file -- --height 1000 --user-dir /tmp/bcui-scenarios/transfer/user"
+          qt_mcp: "result-mcp"
+          build_timeout: 3600
+          launch_timeout: 3600
+          tests:
+            - *loaded
+            - *pause-short
+            - name: "One account, whose list copy says 1 lepta"
+              action: set_property
+              find_by: "objectName"
+              find_value: "transferView"
+              property: "accountRows"
+              value: [{label: "Alpha", address: "aa01", balance: "1"}]
+            - name: "while its live balance is 2 TestToken"
+              action: set_property
+              find_by: "objectName"
+              find_value: "transferView"
+              property: "accountBalances"
+              value: {"aa01": "2000000000"}
+            - *pause-short
+            - name: "Pick Alpha, as arrow-down does"
+              action: call_method
+              find_by: "objectName"
+              find_value: "transferFromCombo"
+              method: "incrementCurrentIndex"
+            - *pause-short
+            - name: "Available is the live balance"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "transferAvailable"
+              property: "text"
+              value: "Available: 2\u00a0TestToken"
+            - name: "Send 3"
+              action: set_text
+              find_by: "objectName"
+              find_value: "transferAmountField"
+              value: "3"
+            - *pause-short
+            - name: "More than it holds"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "transferView"
+              property: "overBalance"
+              value: true
+            - name: "The balance grows to 5 TestToken"
+              action: set_property
+              find_by: "objectName"
+              find_value: "transferView"
+              property: "accountBalances"
+              value: {"aa01": "5000000000"}
+            - *pause-short
+            - name: "Available follows"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "transferAvailable"
+              property: "text"
+              value: "Available: 5\u00a0TestToken"
+            - name: "and 3 is fine now"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "transferView"
+              property: "overBalance"
+              value: false
+            - name: "No balance known for it"
+              action: set_property
+              find_by: "objectName"
+              find_value: "transferView"
+              property: "accountBalances"
+              value: {}
+            - *pause-short
+            - name: "blocks nothing"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "transferView"
+              property: "overBalance"
+              value: false
+
   - title: "Account pickers: Transfer, Channel Deposit, the Fund step"
     step: true
     text: |

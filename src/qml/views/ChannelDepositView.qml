@@ -20,6 +20,14 @@ ColumnLayout {
     // and the replica lands count-first. Rows also carry the name and balance,
     // so a picker can show what an account IS rather than bare hex.
     property var accountRows: []
+    // Lepta by lowercase address without 0x, live; accountRows' copy is only as
+    // fresh as the last time the account list changed.
+    property var accountBalances: ({})
+
+    function balanceOf(address) {
+        const key = String(address || "").trim().toLowerCase()
+        return root.accountBalances[key.startsWith("0x") ? key.slice(2) : key] || ""
+    }
     property bool nodeRunning: false
     // A known LEZ channel id this build ships, or empty. Nothing on the LEZ side
     // publishes it — not the wallet, not the indexer — so without a configured
@@ -302,7 +310,7 @@ ColumnLayout {
                 keyName: modelData.name || ""
                 roleLabel: modelData.roleLabel || ""
                 address: modelData.address || ""
-                balance: modelData.balance || ""
+                balance: root.balanceOf(modelData.address)
             }
         }
     }

@@ -12,6 +12,7 @@ RowLayout {
 
     property var accountsModel: null
     property var accountRows: []
+    property var accountBalances: ({})
     property bool nodeRunning: false
     // Why the node cannot answer, or empty when it can. Passed down rather
     // than re-derived: "start the node" is wrong advice for a node that is
@@ -83,10 +84,12 @@ RowLayout {
 
             TransferView {
                 id: transferView
+                objectName: "transferView"
                 nodeOffSeverity: root.nodeOffSeverity
                 nodeRunning: root.nodeRunning
                 nodeOffReason: root.nodeOffReason
                 accountRows: root.accountRows
+                accountBalances: root.accountBalances
                 onTransferRequested: (fromKeyHex, toKeyHex, amount) =>
                     root.transferRequested(fromKeyHex, toKeyHex, amount)
                 onCopyToClipboard: (text) => root.copyToClipboard(text)
@@ -98,6 +101,7 @@ RowLayout {
                 nodeOffSeverity: root.nodeOffSeverity
                 nodeOffReason: root.nodeOffReason
                 accountRows: root.accountRows
+                accountBalances: root.accountBalances
                 nodeRunning: root.nodeRunning
                 lezChannelId: root.lezChannelId
                 onGetNotesRequested: (addressHex, optionalTipHex) =>

@@ -28,20 +28,23 @@ ColumnLayout {
     property string fromAddress: ""
     signal copyToClipboard(string text)
 
-    // The selected source's balance, for the availability check below. Reading
-    // the row rather than currentValue: currentValue is the address.
-    readonly property var fromRow:
-        transferFromCombo.currentIndex >= 0
-        && transferFromCombo.currentIndex < accountRows.length
-            ? accountRows[transferFromCombo.currentIndex] : null
-    readonly property string fromBalance: fromRow ? (fromRow.balance || "") : ""
+    // Lepta by lowercase address without 0x, live; accountRows' copy is only as
+    // fresh as the last time the account list changed.
+    property var accountBalances: ({})
+
+    function balanceOf(address) {
+        const key = String(address || "").trim().toLowerCase()
+        return root.accountBalances[key.startsWith("0x") ? key.slice(2) : key] || ""
+    }
+
+    readonly property string fromBalance: root.balanceOf(root.fromAddress)
 
     readonly property string amountLepta:
         Units.toLepta(Units.normalizeInput(transferAmountField.text))
-    // NaN when either side is not a figure — an unfetched balance cannot say
-    // anything about affordability, so it must not read as "insufficient".
+    // An unknown balance says nothing about affordability, so it must not read
+    // as "insufficient" (compareLepta takes "" for 0).
     readonly property bool overBalance:
-        Units.compareLepta(amountLepta, fromBalance) > 0
+        /^[0-9]+$/.test(fromBalance) && Units.compareLepta(amountLepta, fromBalance) > 0
 
     property string resultHash: ""
     property string resultError: ""
@@ -101,7 +104,7 @@ ColumnLayout {
                     keyName: modelData.name || ""
                     roleLabel: modelData.roleLabel || ""
                     address: modelData.address || ""
-                    balance: modelData.balance || ""
+                    balance: root.balanceOf(modelData.address)
                 }
             }
         }
@@ -119,6 +122,7 @@ ColumnLayout {
             Layout.topMargin: Theme.spacing.small
             FieldLabel { text: qsTr("Amount (%1)").arg(Units.SYMBOL) }
             LogosText {
+                objectName: "transferAvailable"
                 Layout.alignment: Qt.AlignRight
                 visible: text.length > 0
                 text: Units.format(root.fromBalance).length > 0
@@ -130,6 +134,7 @@ ColumnLayout {
 
         LogosTextField {
             id: transferAmountField
+            objectName: "transferAmountField"
             Layout.fillWidth: true
             placeholderText: qsTr("0.00")
             validator: RegularExpressionValidator {
