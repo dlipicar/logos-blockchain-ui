@@ -51,11 +51,13 @@ const QString BlockchainBackend::MODULES_STATE_MODULE_NAME =
 struct ConfigVerdict {
     QString message;
     BlockchainBackend::ConfigState state = BlockchainBackend::ConfigUnreadable;
-    // The keystore path, for ConfigKeystoreMissing.
+    // The keystore path for ConfigKeystoreMissing; this node's version for
+    // ConfigNewer.
     QString path;
 };
 
 static ConfigVerdict classifyConfigError(const QString& message);
+static QString toLocalPath(const QString& pathInput);
 
 void BlockchainBackend::setError(const QString& message)
 {
@@ -68,7 +70,17 @@ void BlockchainBackend::setError(const QString& message)
     if (!verdict.message.isEmpty()) {
         qWarning().noquote() << "BlockchainBackend: -> config rejected:" << verdict.message;
         setConfigState(verdict.state);
-        setExpectedKeystorePath(verdict.path);
+        setExpectedKeystorePath(verdict.state == ConfigKeystoreMissing ? verdict.path : QString());
+        // A newer node upgrading this file kept the original as
+        // <config>.<version it upgraded from>.bak: a config this one can run.
+        QString backup;
+        if (verdict.state == ConfigNewer && !verdict.path.isEmpty()) {
+            const QString local = toLocalPath(userConfig().trimmed());
+            backup = QStringLiteral("%1.%2.bak").arg(local, verdict.path);
+            if (!QFileInfo::exists(backup))
+                backup.clear();
+        }
+        setPreUpgradeBackupPath(backup);
         setLastErrorMessage(verdict.message);
         setNodeRecovering(false);
         setStatus(Error);
@@ -438,6 +450,14 @@ static ConfigVerdict classifyConfigError(const QString& message)
     if (const QRegularExpressionMatch m = noKeystore.match(detail); m.hasMatch()) {
         return {QObject::tr("The keystore for this config is missing: %1").arg(m.captured(1)),
                 BlockchainBackend::ConfigKeystoreMissing, m.captured(1)};
+    }
+
+    static const QRegularExpression newer(
+        QStringLiteral("written by a newer node, ([^;]+); this one is (\\S+)"));
+    if (const QRegularExpressionMatch m = newer.match(detail); m.hasMatch()) {
+        return {QObject::tr("This config was written by node %1; this app runs node %2.")
+                    .arg(m.captured(1), m.captured(2)),
+                BlockchainBackend::ConfigNewer, m.captured(2)};
     }
 
     if (detail.startsWith(QLatin1String("Unrecognized fields"))) {
@@ -3226,6 +3246,7 @@ void BlockchainBackend::startBlockchain()
     setLastErrorMessage(QString());
     setConfigState(ConfigUnknown);
     setExpectedKeystorePath(QString());
+    setPreUpgradeBackupPath(QString());
     setNodeRecovering(false);
     // The streams are resubscribed below, so last run's progress and end-of-
     // stream verdict must not carry over into this one.

@@ -141,6 +141,8 @@ Rectangle {
         hasKeystore: !!root.backend && root.backend.nodeKeystorePath.length > 0
         refusalReason: root.backend ? root.backend.lastErrorMessage : ""
         keystorePath: root.backend ? root.backend.expectedKeystorePath : ""
+        configPath: root.backend ? root.backend.userConfig : ""
+        backupPath: root.backend ? root.backend.preUpgradeBackupPath : ""
 
         // Setup opens underneath, and the config stays Stale until a new one is
         // chosen, so the dialog has to step aside itself.
@@ -260,6 +262,8 @@ Rectangle {
             return qsTr("This config can't be read, so the node can't start.")
         if (root.backend.configState === BlockchainBackend.ConfigKeystoreMissing)
             return qsTr("This config's keystore is missing, so the node can't start.")
+        if (root.backend.configState === BlockchainBackend.ConfigNewer)
+            return qsTr("This config is from a newer version, so the node can't start.")
         switch (root.backend.status) {
         case BlockchainBackend.Running:
             return monitor.synced ? "" : qsTr("The node is still catching up.")
@@ -283,7 +287,8 @@ Rectangle {
         if (root.backend && root.backend.configState === BlockchainBackend.ConfigStale)
             return LogosNotice.Info
         if (root.backend && (root.backend.configState === BlockchainBackend.ConfigUnreadable
-                             || root.backend.configState === BlockchainBackend.ConfigKeystoreMissing))
+                             || root.backend.configState === BlockchainBackend.ConfigKeystoreMissing
+                             || root.backend.configState === BlockchainBackend.ConfigNewer))
             return LogosNotice.Error
         if (root.backend && root.backend.status === BlockchainBackend.Error)
             return LogosNotice.Error

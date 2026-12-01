@@ -117,6 +117,10 @@ sections:
             # older release.
             removed-setting) printf 'legacy_setting: true\n' >> "$S/node/user_config.yaml" ;;
             no-keystore) rm "$S/node/keystore.yaml" ;;
+            # A typo from editing by hand.
+            garbage) printf 'network: [this is not\n  valid yaml\n' > "$S/node/user_config.yaml" ;;
+            newer) sed -i.orig 's/^version: 0.4.0$/version: 9.9.9/' "$S/node/user_config.yaml"
+                   rm "$S/node/user_config.yaml.orig" ;;
             # What 0.3.4–0.4.0's Advanced setup left behind: auto-claim off.
             targets-off) printf 'pow:\n  auto_claim:\n    targets: []\n' >> "$S/node/user_config.yaml" ;;
             # No peers and a 10 s bootstrap: online about 10 s after Start, and up
@@ -161,7 +165,7 @@ sections:
           SH
           ls -R "$B"
         code_block: |
-          sh /tmp/bcui-scenarios/mk.sh <scenario> valid|targets-off|isolated|removed-setting|no-keystore [nosettings]
+          sh /tmp/bcui-scenarios/mk.sh <scenario> valid|targets-off|isolated|removed-setting|no-keystore|garbage|newer [nosettings]
 
   # ── Row 2 ──────────────────────────────────────────────────────────────────
   - title: "Row 2: no config → Advanced → Generate"
@@ -851,6 +855,137 @@ sections:
               find_value: "configUpgradeDialog"
               property: "visible"
               value: false
+
+  # ── Row 11 ─────────────────────────────────────────────────────────────────
+  - title: "Row 11: an unreadable config → Start"
+    step: true
+    text: |
+      "This config can't be read" with the parser's words, as before, and
+      now where the file is and what to do: fix it in a text editor and Start
+      again, or Start fresh. Here the file is fixed while the dialog is
+      dismissed, and the next Start runs the node.
+    steps:
+      - title: "Broken YAML, chosen"
+        run: "sh /tmp/bcui-scenarios/mk.sh r11 garbage"
+      - title: "Fix the file 40 s after the app has started"
+        run: |
+          S=/tmp/bcui-scenarios/r11
+          (until [ -d "$S/user/module_data/blockchain_module" ]; do sleep 1; done
+           sleep 40
+           sed "s#@DIR@#$S/node#g" /tmp/bcui-scenarios/fixtures/node-0.4.0/user_config.yaml.in \
+             > "$S/node/user_config.yaml") >/dev/null 2>&1 &
+          echo "scheduled"
+      - title: "Start; the dialog; the file is fixed; Start again"
+        ui_test:
+          launch: "nix run github:logos-blockchain/logos-blockchain-ui{release} --no-write-lock-file -- --height 1000 --user-dir /tmp/bcui-scenarios/r11/user"
+          qt_mcp: "result-mcp"
+          build_timeout: 3600
+          launch_timeout: 3600
+          tests:
+            - *loaded
+            - *start
+            - name: "Refused as unreadable"
+              action: wait_for
+              texts: ["This config can't be read, so the node can't start."]
+              timeout: 30000
+            - *dialog-up
+            - name: "Its reason, the parser's words"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "configUpgradeDialog"
+              property: "refusalReason"
+              value: "This config file could not be read: did not find expected ',' or ']' at line 3 column 1, while parsing a flow sequence at line 1 column 10"
+            - name: "and where the file is"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "configFilePath"
+              property: "value"
+              value: "/tmp/bcui-scenarios/r11/node/user_config.yaml"
+            - *start-fresh-offered
+            - *not-now
+            - name: "(the file is fixed meanwhile)"
+              action: sleep
+              ms: 50000
+            - *start
+            - *running
+            - name: "(Stop Node shows while starting too: wait for a refusal)"
+              action: sleep
+              ms: 5000
+            - name: "No refusal: the node runs"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "configUpgradeDialog"
+              property: "visible"
+              value: false
+
+  # ── Row 12 ─────────────────────────────────────────────────────────────────
+  - title: "Row 12: a config written by a newer node → Start"
+    step: true
+    text: |
+      The dialog says the config is from a newer version and to update the
+      app; Start fresh is the other way out. When the newer node's copy from
+      before its upgrade (`user_config.yaml.0.4.0.bak`) is beside the file,
+      the dialog names it too.
+    steps:
+      - title: "version: 9.9.9, chosen"
+        run: "sh /tmp/bcui-scenarios/mk.sh r12 newer"
+      - title: "Start"
+        ui_test:
+          launch: "nix run github:logos-blockchain/logos-blockchain-ui{release} --no-write-lock-file -- --height 1000 --user-dir /tmp/bcui-scenarios/r12/user"
+          qt_mcp: "result-mcp"
+          build_timeout: 3600
+          launch_timeout: 3600
+          tests:
+            - *loaded
+            - *start
+            - &refused-newer
+              name: "Refused: from a newer version"
+              action: wait_for
+              texts: ["This config is from a newer version, so the node can't start."]
+              timeout: 30000
+            - *dialog-up
+            - name: "It says so"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "configUpgradeDialog"
+              property: "title"
+              value: "This config is from a newer version"
+            - name: "with the versions"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "configUpgradeDialog"
+              property: "refusalReason"
+              value: "This config was written by node 9.9.9; this app runs node 0.4.0."
+            - name: "No backup to offer"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "configBackupPath"
+              property: "visible"
+              value: false
+            - *start-fresh-offered
+      - title: "The newer node's pre-upgrade copy, beside it"
+        run: |
+          set -eu; S=/tmp/bcui-scenarios/r12
+          sed "s#@DIR@#$S/node#g" /tmp/bcui-scenarios/fixtures/node-0.4.0/user_config.yaml.in \
+            > "$S/node/user_config.yaml.0.4.0.bak"
+          echo "placed"
+      - title: "Start again: the dialog names it"
+        ui_test:
+          launch: "nix run github:logos-blockchain/logos-blockchain-ui{release} --no-write-lock-file -- --height 1000 --user-dir /tmp/bcui-scenarios/r12/user"
+          qt_mcp: "result-mcp"
+          build_timeout: 3600
+          launch_timeout: 3600
+          tests:
+            - *loaded
+            - *start
+            - *refused-newer
+            - *dialog-up
+            - name: "The backup is named"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "configBackupPath"
+              property: "value"
+              value: "/tmp/bcui-scenarios/r12/node/user_config.yaml.0.4.0.bak"
 
   # ── Claim account ──────────────────────────────────────────────────────────
   - title: "Claim account C1–C6: what the box shows, what Claim sends"
