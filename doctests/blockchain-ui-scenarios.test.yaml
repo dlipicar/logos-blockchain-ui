@@ -1637,6 +1637,65 @@ sections:
             - *save-off
             - *setup-cancel
 
+  - title: "Accounts in alphabetical order"
+    step: true
+    text: |
+      The node lists its accounts in a new order on every start (its wallet
+      keeps them in a hash map), and every account list used to follow it.
+      The app now sorts them by name, the keystore's title, with unnamed keys
+      last by address. Checked through the claim box, before and after a
+      restart.
+    steps:
+      - title: "A valid config, already chosen"
+        run: "sh /tmp/bcui-scenarios/mk.sh sorted valid"
+      - title: "Start, read the order, restart, read it again"
+        ui_test:
+          launch: "nix run github:logos-blockchain/logos-blockchain-ui{release} --no-write-lock-file -- --height 1000 --user-dir /tmp/bcui-scenarios/sorted/user"
+          qt_mcp: "result-mcp"
+          build_timeout: 3600
+          launch_timeout: 3600
+          tests:
+            - *loaded
+            - *mining-tab
+            - *pause-short
+            - *start
+            - *running
+            - *pause-node
+            - *pick-next
+            - &first-blendzk
+              name: "First: BlendZk"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "claimAccountCombo"
+              property: "displayText"
+              value: "BlendZk · f5c8a73d…5baf1a"
+            - *pick-next
+            - name: "Then LeaderFunding"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "claimAccountCombo"
+              property: "displayText"
+              value: "LeaderFunding · 06d7db1b…63cd0d"
+            - *pick-next
+            - name: "Then PoWClaim"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "claimAccountCombo"
+              property: "displayText"
+              value: "PoWClaim · 694dd795…18d027"
+            - name: "Stop"
+              action: click_object
+              find_by: "objectName"
+              find_value: "nodeRunButton"
+            - *stopped
+            - *start
+            - *running
+            - *pause-node
+            - *clear
+            - *pause-short
+            - *pick-next
+            - *first-blendzk
+
   - title: "Account pickers: Transfer, Channel Deposit, the Fund step"
     step: true
     text: |
