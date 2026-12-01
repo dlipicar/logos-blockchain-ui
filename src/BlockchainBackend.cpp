@@ -1136,6 +1136,7 @@ BlockchainBackend::BlockchainBackend(LogosAPI* logosAPI, QObject* parent)
             setNodeCpuPercent(-1.0);
             setNodeMemoryMb(-1.0);
             m_cpuSampledOnce = false;
+            m_chainOnline = false;
             m_powServiceUp = false;
             m_powIsMining = false;
             m_powAutoClaimArmed = false;
@@ -2684,6 +2685,7 @@ QVariantMap BlockchainBackend::getCryptarchiaInfo()
             // the poll is its own — but the clock has no reason to make a round trip
             // for a verdict already in hand here.
             applyOnlineReading(modeOnline);
+            m_chainOnline = modeOnline;
             m_powServiceUp = m_powServiceUp || modeOnline;
             // Before the seed, which is the guess this answer replaces.
             pollPowStatus();
@@ -3582,12 +3584,23 @@ void BlockchainBackend::fetchBalancesForAccounts(const QStringList& list)
     }
 }
 
+// The node answers NotFound "Unknown wallet address." for a key of its own with
+// no notes at its tip (it drops the entry when the last note is spent), and the
+// module forwards only the text. Online, that is an empty account; before, the
+// key's funds may be in blocks the node has not applied yet.
+static bool isEmptyAccountAnswer(const LogosResult& r)
+{
+    return !r.success && r.error.toString().contains(QStringLiteral("Unknown wallet address"));
+}
+
 QVariantMap BlockchainBackend::getBalance(QString addressHex)
 {
-    const LogosResult lr = m_blockchainClient
+    LogosResult lr = m_blockchainClient
         ? result::toLogosResult(m_blockchainClient->invokeRemoteMethod(
               BLOCKCHAIN_MODULE_NAME, "wallet_get_balance", addressHex))
         : result::err(QStringLiteral("Module not initialized."));
+    if (m_chainOnline && isEmptyAccountAnswer(lr))
+        lr = LogosResult{true, QStringLiteral("0"), QVariant()};
 
     // Only a successful read writes. A failed one says nothing about the
     // balance, and blanking the cached figure would make a busy module look like
@@ -3732,9 +3745,17 @@ QVariantMap BlockchainBackend::getNotes(QString walletAddressHex, QString option
     if (!m_blockchainClient)
         return result::toVariantMap(result::err(QStringLiteral("Module not initialized.")));
 
-    return result::toVariantMap(result::toLogosResult(m_blockchainClient->invokeRemoteMethod(
+    const LogosResult r = result::toLogosResult(m_blockchainClient->invokeRemoteMethod(
         BLOCKCHAIN_MODULE_NAME, "wallet_get_notes",
-        walletAddressHex, optionalTipHex)));
+        walletAddressHex, optionalTipHex));
+    if (m_chainOnline && isEmptyAccountAnswer(r)) {
+        const QJsonObject none{{QStringLiteral("tip"), optionalTipHex},
+                               {QStringLiteral("notes"), QJsonArray()}};
+        return result::toVariantMap(LogosResult{
+            true, QString::fromUtf8(QJsonDocument(none).toJson(QJsonDocument::Compact)),
+            QVariant()});
+    }
+    return result::toVariantMap(r);
 }
 
 QVariantMap BlockchainBackend::channelDepositWithNotes(

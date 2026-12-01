@@ -333,6 +333,8 @@ private:
     // a pow_* call before then stalls every other call and every event, blocks
     // included. Latched per run; the service keeps answering after that.
     bool m_powServiceUp = false;
+    // The last status poll's mode was Online.
+    bool m_chainOnline = false;
     void stopNode();
     void finishStop();
     // restartBlockchain's start, due once its stop lands.

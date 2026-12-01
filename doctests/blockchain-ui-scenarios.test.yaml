@@ -2851,6 +2851,70 @@ sections:
               property: "overBalance"
               value: false
 
+  - title: "Accounts that hold nothing read 0"
+    step: true
+    text: |
+      For an account of its own with no notes, the node answers "Unknown
+      wallet address." That is every new account, and an account whose last
+      note was just spent. The app took it for a failed read: a new account
+      showed no balance, an emptied one kept its old balance, and Channel
+      Deposit showed the answer as an error. Once the node is online it is
+      an empty account: balance 0, no notes. (Before that, the same answer
+      can come for an account whose funds are in blocks the node has not
+      applied yet, so it is still not read as 0.) This node has no peers, so
+      its accounts hold nothing; it is online 10 s after a start, and
+      balances are read again every 30 s while it is.
+    steps:
+      - title: "An isolated node's config, already chosen"
+        run: "sh /tmp/bcui-scenarios/mk.sh empty isolated"
+      - title: "Start, pick an account for Transfer and for Channel Deposit"
+        ui_test:
+          launch: "nix run github:logos-blockchain/logos-blockchain-ui{release} --no-write-lock-file -- --height 1000 --user-dir /tmp/bcui-scenarios/empty/user"
+          qt_mcp: "result-mcp"
+          build_timeout: 3600
+          launch_timeout: 3600
+          tests:
+            - *loaded
+            - *start
+            - *running
+            - *pause-node
+            - name: "Transfer: pick From, as arrow-down does"
+              action: call_method
+              find_by: "objectName"
+              find_value: "transferFromCombo"
+              method: "incrementCurrentIndex"
+            - name: "Available: 0, once the node is online"
+              action: wait_for
+              texts: ["Available: 0\u00a0TestToken"]
+              timeout: 90000
+            - name: "Channel Deposit: pick a source"
+              action: call_method
+              find_by: "objectName"
+              find_value: "depositSourcePicker"
+              method: "incrementCurrentIndex"
+            - *pause-short
+            - name: "A source is picked"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "depositNoteSelector"
+              property: "addressChosen"
+              value: true
+            - name: "(its notes are asked for)"
+              action: sleep
+              ms: 3000
+            - name: "The answer came"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "depositNoteSelector"
+              property: "loading"
+              value: false
+            - name: "and it is no notes, not an error"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "depositNoteSelector"
+              property: "errorText"
+              value: ""
+
   - title: "A node that can't reach its peers stops by itself, and the app says so"
     step: true
     text: |
