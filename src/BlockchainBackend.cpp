@@ -714,7 +714,10 @@ QStringList BlockchainBackend::nodeLogTailLines() const
     if (tail < size)
         buf = buf.mid(buf.indexOf('\n') + 1);
 
-    return QString::fromUtf8(buf).split(QLatin1Char('\n'));
+    // The node colours its log file, and a level token such as ERROR then has
+    // escape codes where isFailureLine looks for a space.
+    static const QRegularExpression colour(QStringLiteral("\x1b\\[[0-9;]*m"));
+    return QString::fromUtf8(buf).remove(colour).split(QLatin1Char('\n'));
 }
 
 // The node gives up by itself when it can't catch up ("Initial Block Download
