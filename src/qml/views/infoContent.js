@@ -467,7 +467,7 @@ var peerId = {
 // note set the leader service plays the lottery with (the wallet service's
 // get_leader_aged_notes), which is not the wallet balance.
 var stake = {
-    title: "Stake",
+    title: "Total stake",
     what: "The value of this node's notes that are old enough to enter the "
         + "leadership lottery — the weight it plays with. Any note counts; "
         + "Cryptarchia sets no minimum stake.",
@@ -480,25 +480,16 @@ var stake = {
         + "while. Each claimed leader reward arrives as its own note and ages "
         + "on its own clock, so the stake climbs in steps at epoch boundaries "
         + "rather than at the moment a reward is claimed. The lottery counts "
-        + "notes on ANY key the keystore holds, not one designated key. Today "
-        + "that is a single key — rewards are minted to the same leader "
-        + "funding key the notes already sit on — so the address is shown "
-        + "beneath the figure. Leader keys are expected to rotate, and once "
-        + "notes span several keys no single address describes the stake: the "
-        + "line beneath then reports how many notes and keys it is spread "
-        + "across instead.",
+        + "notes on ANY key the keystore holds, not one designated key, so no "
+        + "single address describes the stake — not even when every note sits "
+        + "on one key, which on a mining node is usually the PoW claim key. "
+        + "The line beneath counts notes, and keys when there is more than one.",
     states: [
         { label: "Amount",
           meaning: "The staked value, grouped for reading." },
-        { label: "Address · N notes",
-          meaning: "Beneath the figure while all the staked notes sit on one "
-                 + "key: the address holding them, copyable in full, and how "
-                 + "many notes make up the total. The address is where the "
-                 + "stake is, not a permanent account identity — expect it to "
-                 + "change as keys rotate." },
         { label: "N notes · M keys",
-          meaning: "The address drops off once the notes span more than one "
-                 + "key, because no single one of them describes the stake." },
+          meaning: "Beneath the figure: how many notes make up the total, and "
+                 + "how many keys hold them when there is more than one." },
         { label: "0",
           meaning: "Nothing has aged yet. The wallet may well hold tokens — "
                  + "they just are not in an epoch snapshot yet, so the node "

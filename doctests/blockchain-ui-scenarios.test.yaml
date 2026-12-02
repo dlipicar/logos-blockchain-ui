@@ -2931,6 +2931,72 @@ sections:
               property: "errorText"
               value: ""
 
+  - title: "Total stake: a figure, not a key"
+    step: true
+    text: |
+      The dashboard's stake tile was labelled "Stake", like the account named
+      Stake, and when every staked note sat on one key it showed that key's
+      address. On a mining node that is usually the PoW claim key, not a
+      stake key, and any key's notes count. The tile is now "Total stake",
+      and the line beneath counts notes, and keys when there is more than
+      one. No node runs: the dashboard is handed the stake.
+    steps:
+      - title: "A valid config, node not started"
+        run: "sh /tmp/bcui-scenarios/mk.sh stake valid"
+      - title: "Stake on one key, then on two"
+        ui_test:
+          launch: "nix run github:logos-blockchain/logos-blockchain-ui{release} --no-write-lock-file -- --height 1000 --user-dir /tmp/bcui-scenarios/stake/user"
+          qt_mcp: "result-mcp"
+          build_timeout: 3600
+          launch_timeout: 3600
+          tests:
+            - *loaded
+            - *pause-short
+            - name: "5 TestToken staked"
+              action: set_property
+              find_by: "objectName"
+              find_value: "nodeDashboard"
+              property: "stakeTotal"
+              value: "5000000000"
+            - name: "in 3 notes"
+              action: set_property
+              find_by: "objectName"
+              find_value: "nodeDashboard"
+              property: "stakeNoteCount"
+              value: 3
+            - name: "all on one key"
+              action: set_property
+              find_by: "objectName"
+              find_value: "nodeDashboard"
+              property: "stakeAddresses"
+              value: ["694dd7952307bb92bad3e431f2cbe486851e5a04034dd0840fe9c1546d18d027"]
+            - *pause-short
+            - name: "The tile is Total stake"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "stakeCard"
+              property: "label"
+              value: "Total stake (TestToken)"
+            - name: "and counts notes, with no address"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "stakeCard"
+              property: "caption"
+              value: "3 note(s)"
+            - name: "The notes spread over two keys"
+              action: set_property
+              find_by: "objectName"
+              find_value: "nodeDashboard"
+              property: "stakeAddresses"
+              value: ["694dd7952307bb92bad3e431f2cbe486851e5a04034dd0840fe9c1546d18d027", "06d7db1bbd589f48eab1d133de24e84b61976bfb1ba247c979a9759d7c63cd0d"]
+            - *pause-short
+            - name: "The line counts the keys too"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "stakeCard"
+              property: "caption"
+              value: "3 note(s) · 2 key(s)"
+
   - title: "A node that can't reach its peers stops by itself, and the app says so"
     step: true
     text: |
