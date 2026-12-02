@@ -27,9 +27,10 @@ ColumnLayout {
     // a path takes effect immediately but does nothing visible until the node
     // runs, so without this the user acts and is told nothing.
     property bool configChangedSinceStart: false
-    // Where the node keeps db/, state/ and logs/. Empty when no config is set
-    // or the node has not run yet.
+    // The node's database folder, or empty when none was found.
     property string nodeDataDir: ""
+    property bool nodeStopping: false
+    property string databaseResetError: ""
     // The keystore, or empty when there is none for this config yet.
     property string nodeKeystorePath: ""
     property bool keysBackedUp: false
@@ -45,6 +46,7 @@ ColumnLayout {
     spacing: Theme.spacing.large
 
     signal startNewNodeRequested()
+    signal resetDatabaseRequested()
 
 
     LogosFrame {
@@ -310,7 +312,6 @@ ColumnLayout {
     }
 
     // ---- Destructive ----
-    // A path and instructions, not a button.
     LogosFrame {
         Layout.fillWidth: true
         padding: Theme.spacing.large
@@ -333,10 +334,10 @@ ColumnLayout {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
                 text: qsTr("If the node is stuck or will not start, its database may be at "
-                           + "fault. Stop the node, delete the folder below, then start it "
-                           + "again — it will re-sync the chain from its peers. Your keys and "
-                           + "config files are untouched; PoW tickets mined but not yet "
-                           + "claimed are lost with it.")
+                           + "fault. Reset and restart deletes the folder below and starts "
+                           + "the node again — it will re-sync the chain from its peers. Your "
+                           + "keys and config files are untouched; PoW tickets mined but not "
+                           + "yet claimed are lost with it.")
                 color: Theme.palette.textSecondary
                 font.pixelSize: Theme.typography.secondaryText
             }
@@ -358,6 +359,26 @@ ColumnLayout {
                            + "node has run at least once.")
                 color: Theme.palette.textTertiary
                 font.pixelSize: Theme.typography.secondaryText
+            }
+
+            LogosText {
+                objectName: "resetDatabaseError"
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                visible: root.databaseResetError.length > 0
+                text: root.databaseResetError
+                color: Theme.palette.error
+                font.pixelSize: Theme.typography.secondaryText
+            }
+
+            LogosButton {
+                objectName: "resetDatabaseButton"
+                Layout.topMargin: Theme.spacing.small
+                Layout.alignment: Qt.AlignRight
+                visible: root.nodeDataDir.length > 0
+                enabled: !root.nodeStopping
+                text: qsTr("Reset and restart")
+                onClicked: root.resetDatabaseRequested()
             }
         }
     }

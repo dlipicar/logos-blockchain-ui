@@ -28,6 +28,10 @@ class BlockchainBackend
     PROP(QString preUpgradeBackupPath READONLY)
     PROP(QVariantMap configPowSection READONLY)
     PROP(QString nodeDataDir READONLY)
+    // Why Settings' Reset the database did not go through, or empty.
+    PROP(QString databaseResetError READONLY)
+    // The node's last failure was its database, which Reset the database clears.
+    PROP(bool databaseDamaged READONLY)
     PROP(QString nodeKeystorePath READONLY)
     // Whether the keystore for the current config has been saved somewhere
     // else. Set by a successful backupKeystore and by nothing else: the wizard's
@@ -194,6 +198,7 @@ class BlockchainBackend
     SLOT(void startBlockchain())
     SLOT(void stopBlockchain())
     SLOT(void restartBlockchain())
+    SLOT(void resetDatabase(QString path))
     SLOT(void refreshAccounts())
     SLOT(QVariantMap getBalance(QString addressHex))
     SLOT(QVariantMap transferFunds(QString fromKeyHex, QString toKeyHex, QString amountStr))

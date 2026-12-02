@@ -718,7 +718,7 @@ var disk = {
           meaning: "Under 5 GB free, then under 2 GB. This warns on free space, "
                  + "not on the node's own size: a full disk does not slow the "
                  + "node down, it corrupts the chain database, and recovering "
-                 + "from that means resetting chain state." },
+                 + "from that means Settings → Reset the database." },
         { label: "—",
           meaning: "The configuration file has not been set, or its data "
                  + "directory could not be located." }

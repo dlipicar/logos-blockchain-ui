@@ -26,6 +26,8 @@ Item {
     property bool moduleReachable: true
     property bool everConnected: false
     property string statusMessage: ""
+    property bool offerDatabaseReset: false
+    signal resetDatabaseRequested()
     property bool nodeRecovering: false
     // get_cryptarchia_info payload, polled by BlockchainView.
     property string infoJson: ""
@@ -674,7 +676,7 @@ Item {
 
                         RowLayout {
                             Layout.fillWidth: false
-                            Layout.alignment: Qt.AlignVCenter
+                            Layout.alignment: Qt.AlignTop
                             spacing: 0
 
                             LogosText {
@@ -747,6 +749,15 @@ Item {
                                 font.pixelSize: Theme.typography.secondaryText
                                 wrapMode: Text.WordWrap
                                 horizontalAlignment: Text.AlignRight
+                            }
+
+                            LogosButton {
+                                objectName: "dashboardResetDatabaseButton"
+                                Layout.alignment: Qt.AlignRight
+                                Layout.topMargin: Theme.spacing.small
+                                visible: root.offerDatabaseReset
+                                text: qsTr("Reset and restart")
+                                onClicked: root.resetDatabaseRequested()
                             }
                         }
 
