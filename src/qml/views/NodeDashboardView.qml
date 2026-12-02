@@ -258,10 +258,7 @@ Item {
                 return ""
             if (root.stakeNoteCount === 0)
                 return qsTr("Nothing has aged yet")
-            const parts = []
-            if (root.stakeAddresses.length === 1)
-                parts.push(shorten(root.stakeAddresses[0]))
-            parts.push(qsTr("%n note(s)", "", root.stakeNoteCount))
+            const parts = [qsTr("%n note(s)", "", root.stakeNoteCount)]
             if (root.stakeAddresses.length > 1)
                 parts.push(qsTr("%n key(s)", "", root.stakeAddresses.length))
             return parts.join(" · ")
@@ -808,24 +805,16 @@ Item {
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
                     Layout.minimumWidth: d.minTileWidth
-                    label: qsTr("Stake (%1)").arg(Units.SYMBOL)
+                    objectName: "stakeCard"
+                    label: qsTr("Total stake (%1)").arg(Units.SYMBOL)
                     value: root.stakeTotal.length > 0
                            ? Units.formatPlain(root.stakeTotal) : qsTr("—")
                     valueFontSizeMode: Text.HorizontalFit
                     caption: d.stakeCaption
                     labelTrailing: [
                         LogosInfoButton {
-                            title: qsTr("Stake")
+                            title: qsTr("Total stake")
                             dialogContentItem: InfoSections { info: InfoContent.stake }
-                        }
-                    ]
-                    // Only while the caption IS an address — the figure is
-                    // already shown in full, and counts have nothing to copy.
-                    captionTrailing: [
-                        LogosCopyButton {
-                            visible: root.stakeAddresses.length === 1
-                            value: root.stakeAddresses.length === 1
-                                   ? root.stakeAddresses[0] : ""
                         }
                     ]
                 }

@@ -736,6 +736,7 @@ Rectangle {
 
                 // ---- Section 0: Node ----
                 NodeDashboardView {
+                    objectName: "nodeDashboard"
                     status: root.backend ? root.backend.status : -1
                     connected: root.ready && root.backend !== null
                     moduleReachable: root.moduleReachable
