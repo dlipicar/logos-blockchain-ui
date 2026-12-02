@@ -80,6 +80,7 @@ public slots:
     void startBlockchain() override;
     void stopBlockchain() override;
     void restartBlockchain() override;
+    void resetDatabase(QString path) override;
     void refreshAccounts() override;
     QVariantMap getBalance(QString addressHex) override;
     QVariantMap transferFunds(QString fromKeyHex, QString toKeyHex, QString amountStr) override;
@@ -335,10 +336,14 @@ private:
     bool m_powServiceUp = false;
     // The last status poll's mode was Online.
     bool m_chainOnline = false;
-    void stopNode();
+    void stopNode(bool evenIfStopped = false);
     void finishStop();
     // restartBlockchain's start, due once its stop lands.
     bool m_restartPending = false;
+    // resetDatabase's delete, due between that stop and that start.
+    bool m_resetDatabasePending = false;
+    QString m_resetDatabasePath;
+    bool removeNodeDatabase();
     bool m_resumeMining = false;
     // Resolves miningActive/autoClaimArmed from the readback when there is one
     // and from the intent flags when there is not. Called from both sides so the

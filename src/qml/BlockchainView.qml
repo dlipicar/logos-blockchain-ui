@@ -132,6 +132,15 @@ Rectangle {
         duration: 12000
     }
 
+    ResetDatabaseDialog {
+        id: resetDatabaseDialog
+        objectName: "resetDatabaseDialog"
+        onConfirmed: function(path) {
+            if (root.backend)
+                root.backend.resetDatabase(path)
+        }
+    }
+
     ConfigUpgradeDialog {
         id: configUpgradeDialog
         objectName: "configUpgradeDialog"
@@ -743,6 +752,11 @@ Rectangle {
                     everConnected: root.everReady
                     statusMessage: monitor.error
                                    || (root.backend ? root.backend.lastErrorMessage : "")
+                    offerDatabaseReset: !!root.backend && root.moduleReachable
+                                        && root.backend.databaseDamaged
+                                        && root.backend.nodeDataDir.length > 0
+                    onResetDatabaseRequested: if (root.backend)
+                                                  resetDatabaseDialog.ask(root.backend.nodeDataDir)
                     nodeRecovering: !!root.backend && root.backend.nodeRecovering
                     infoJson: monitor.infoJson
                     timeInfoJson: monitor.timeInfoJson
@@ -1016,9 +1030,13 @@ Rectangle {
                         userConfig: root.backend ? root.backend.userConfig : ""
                         deploymentConfig: root.backend ? root.backend.deploymentConfig : ""
                         useGeneratedConfig: root.backend ? root.backend.useGeneratedConfig : false
-                        canChange: !opPage.canStop
+                        canChange: !opPage.canStop && !opPage.stopping
                         nodeRunning: root.nodeRunning
                         nodeDataDir: root.backend ? root.backend.nodeDataDir : ""
+                        nodeStopping: opPage.stopping
+                        databaseResetError: root.backend ? root.backend.databaseResetError : ""
+                        onResetDatabaseRequested: if (root.backend)
+                                                      resetDatabaseDialog.ask(root.backend.nodeDataDir)
                         nodeKeystorePath: root.backend ? root.backend.nodeKeystorePath : ""
                         onBackupKeystoreRequested: function(destinationPath) {
                         if (!root.backend) return

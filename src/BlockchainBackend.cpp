@@ -59,6 +59,16 @@ struct ConfigVerdict {
 static ConfigVerdict classifyConfigError(const QString& message);
 static QString toLocalPath(const QString& pathInput);
 
+static constexpr const char* kDatabaseCorrupted = QT_TR_NOOP(
+    "Chain database corrupted. To recover, use Settings → Reset the database.");
+static constexpr const char* kStoredStateUnreadable = QT_TR_NOOP(
+    "Stored chain state couldn't be read. To recover, use Settings → Reset the database.");
+
+static bool isDatabaseCause(const BlockchainBackend::Rule* rule)
+{
+    return rule && (rule->message == kDatabaseCorrupted || rule->message == kStoredStateUnreadable);
+}
+
 void BlockchainBackend::setError(const QString& message)
 {
     qWarning().noquote() << "BlockchainBackend: node error:" << message;
@@ -81,6 +91,7 @@ void BlockchainBackend::setError(const QString& message)
                 backup.clear();
         }
         setPreUpgradeBackupPath(backup);
+        setDatabaseDamaged(false);
         setLastErrorMessage(verdict.message);
         setNodeRecovering(false);
         setStatus(Error);
@@ -95,13 +106,18 @@ void BlockchainBackend::setError(const QString& message)
             qWarning().noquote() << "BlockchainBackend: -> diagnosed from the node log:"
                                  << tr(cause->message);
             setLastErrorMessage(tr(cause->message));
+            setDatabaseDamaged(isDatabaseCause(cause));
             setNodeRecovering(cause->recovering);
             // A recovering node is coming up, not broken.
             setStatus(cause->recovering ? Starting : Error);
             return;
         }
     }
-    setLastErrorMessage(message);
+    // A damaged database fails the start before the node logs anything; the
+    // reply carries RocksDB's "Corruption: …".
+    const bool corrupted = message.contains(QStringLiteral("Corruption:"));
+    setLastErrorMessage(corrupted ? tr(kDatabaseCorrupted) : message);
+    setDatabaseDamaged(corrupted);
     setNodeRecovering(false);
     setStatus(Error);
 }
@@ -368,12 +384,13 @@ const BlockchainBackend::Rule kRules[] = {
     {"does not support /logos-blockchain/chainsync",
                                QT_TR_NOOP("Peers rejected this node's chain-sync protocol version — the node build doesn't match the network."),
                                                                                           false, P::RootCause},
-    {"Storage backend error",  QT_TR_NOOP("Chain database corrupted. Reset chain state."), false, P::RootCause},
-    {"Storage request failed", QT_TR_NOOP("Chain database corrupted. Reset chain state."), false, P::RootCause},
+    {"Storage backend error",  kDatabaseCorrupted,                                        false, P::RootCause},
+    {"Storage request failed", kDatabaseCorrupted,                                        false, P::RootCause},
+    {"Corruption:",            kDatabaseCorrupted,                                        false, P::RootCause},
     {"Failed to create the initial state",
-                               QT_TR_NOOP("Stored chain state couldn't be read. Reset chain state."),
+                               kStoredStateUnreadable,
                                                                                           false, P::RootCause},
-    {"Recovery backend error", QT_TR_NOOP("Stored chain state couldn't be read. Reset chain state."),
+    {"Recovery backend error", kStoredStateUnreadable,
                                                                                           false, P::RootCause},
     {"AddrInUse",              QT_TR_NOOP("Port already in use."),                        false, P::RootCause},
     {"address already in use", QT_TR_NOOP("Port already in use."),                        false, P::RootCause},
@@ -389,10 +406,14 @@ const BlockchainBackend::Rule kRules[] = {
     {"AllPeersFailed",         QT_TR_NOOP("Can't reach the configured peers. Check your internet connection; if it keeps happening, the peers in the config may be out of date."),
                                                                                           false, P::Summary},
 
-    {"crashed (signal",        QT_TR_NOOP("Node crashed. Reset chain state to recover."), false, P::Consequence},
-    {"panicked",               QT_TR_NOOP("Node crashed. Reset chain state to recover."), false, P::Consequence},
-    {"SIGABRT",                QT_TR_NOOP("Node crashed. Reset chain state to recover."), false, P::Consequence},
-    {"SIGSEGV",                QT_TR_NOOP("Node crashed. Reset chain state to recover."), false, P::Consequence},
+    {"crashed (signal",        QT_TR_NOOP("Node crashed. If it keeps crashing, use Settings → Reset the database."),
+                                                                                          false, P::Consequence},
+    {"panicked",               QT_TR_NOOP("Node crashed. If it keeps crashing, use Settings → Reset the database."),
+                                                                                          false, P::Consequence},
+    {"SIGABRT",                QT_TR_NOOP("Node crashed. If it keeps crashing, use Settings → Reset the database."),
+                                                                                          false, P::Consequence},
+    {"SIGSEGV",                QT_TR_NOOP("Node crashed. If it keeps crashing, use Settings → Reset the database."),
+                                                                                          false, P::Consequence},
 };
 
 // `tracing` writes the level as a bare uppercase token ("...Z ERROR target: ...").
@@ -661,6 +682,7 @@ void BlockchainBackend::declareModuleGone()
         (cause && !cause->recovering)
             ? tr(cause->message)
             : tr("The node process stopped unexpectedly. Start it again."));
+    setDatabaseDamaged(isDatabaseCause(cause));
     setStatus(Error);
 }
 
@@ -1059,6 +1081,7 @@ BlockchainBackend::BlockchainBackend(LogosAPI* logosAPI, QObject* parent)
         appSettings()->setValue("userConfigPath", userConfig());
         // Derived from the config's location, so they move with it.
         setNodeDataDir(nodeDatabaseDir());
+        setDatabaseResetError(QString());
         setNodeKeystorePath(nodeKeystorePath());
         // A different config means different keys and different jobs for them,
         // and nobody has a copy of the new keystore yet.
@@ -1499,12 +1522,19 @@ QString BlockchainBackend::nodeDatabaseDir() const
     const QDir configDir = QFileInfo(local.isEmpty() ? cfg : local).absoluteDir();
 
     static const QRegularExpression dbName(QStringLiteral("^db(?:-v\\d+)?$"));
-    const auto newestIn = [](const QDir& base) {
+    // RocksDB writes one of these into every database it opens. The name alone
+    // let any folder called db one level up pass, the config's own included.
+    static const QStringList rocksDbFiles{QStringLiteral("CURRENT"), QStringLiteral("IDENTITY"),
+                                          QStringLiteral("LOCK"), QStringLiteral("MANIFEST-*")};
+    const QString configPath = configDir.absolutePath() + QLatin1Char('/');
+    const auto newestIn = [&configPath](const QDir& base) {
         QString best;
         QDateTime bestWritten;
         for (const QDir& dir : {base, QDir(base.filePath(QStringLiteral("state")))}) {
             for (const QFileInfo& db : dir.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot)) {
-                if (!dbName.match(db.fileName()).hasMatch())
+                if (!dbName.match(db.fileName()).hasMatch()
+                    || configPath.startsWith(db.absoluteFilePath() + QLatin1Char('/'))
+                    || QDir(db.absoluteFilePath()).entryList(rocksDbFiles, QDir::Files).isEmpty())
                     continue;
                 if (best.isEmpty() || db.lastModified() > bestWritten) {
                     bestWritten = db.lastModified();
@@ -2653,6 +2683,10 @@ QVariantMap BlockchainBackend::getCryptarchiaInfo()
     if (!m_blockchainClient)
         return result::toVariantMap(result::err(QStringLiteral("Module not initialized.")));
 
+    // A starting node creates its database before it reports anything, and a
+    // stale folder here is one Reset and restart could be pressed on.
+    setNodeDataDir(nodeDatabaseDir());
+
     LogosResult r = result::toLogosResult(m_blockchainClient->invokeRemoteMethod(
         BLOCKCHAIN_MODULE_NAME, QStringLiteral("get_cryptarchia_info")));
     // The node view polls this; swap the opaque no-reply string for the node's
@@ -2661,6 +2695,7 @@ QVariantMap BlockchainBackend::getCryptarchiaInfo()
         m_consecutivePollFailures = 0;
         setNodeModuleReachable(true);
         setNodeRecovering(false);
+        setDatabaseDamaged(false);
         const bool modeOnline = cryptarchiaMode(r.value) == QLatin1String("Online");
         // LIB from the poll, not only from the block stream. Its id too: the
         // catch-up needs it to name the LIB block, which get_blocks does not.
@@ -2738,6 +2773,7 @@ QVariantMap BlockchainBackend::getCryptarchiaInfo()
         m_selfStopReason = cause && !cause->recovering
             ? tr("The node stopped by itself. %1").arg(tr(cause->message))
             : tr("The node stopped by itself. Its log says why.");
+        setDatabaseDamaged(isDatabaseCause(cause));
         // The view shows this reply's error over lastErrorMessage.
         r.error = m_selfStopReason;
         stopNode();
@@ -2747,6 +2783,7 @@ QVariantMap BlockchainBackend::getCryptarchiaInfo()
             r.error = tr(cause->message);
             setNodeRecovering(cause->recovering);
         }
+        setDatabaseDamaged(isDatabaseCause(cause));
 
         if (++m_consecutivePollFailures >= kFailuresBeforeProbe) {
             if (!cause)
@@ -3306,6 +3343,10 @@ QVariantMap BlockchainBackend::getClaimableVouchers()
 
 void BlockchainBackend::startBlockchain()
 {
+    // A reset starts the node itself once the database is gone; a start before
+    // that would open the database being deleted.
+    if (m_resetDatabasePending)
+        return;
     if (!m_blockchainClient) {
         setError(QStringLiteral("Module not initialized"));
         return;
@@ -3325,6 +3366,8 @@ void BlockchainBackend::startBlockchain()
     // Starting now renders lastErrorMessage, so clear the previous run's. The
     // config's verdict goes too: the file may have been fixed since.
     setLastErrorMessage(QString());
+    setDatabaseResetError(QString());
+    setDatabaseDamaged(false);
     m_runStartedAt = QDateTime::currentDateTimeUtc();
     m_selfStopTried = false;
     setConfigState(ConfigUnknown);
@@ -3393,6 +3436,7 @@ void BlockchainBackend::startBlockchain()
 void BlockchainBackend::stopBlockchain()
 {
     m_restartPending = false;
+    m_resetDatabasePending = false;
     m_resumeMining = false;
     m_selfStopReason.clear();
     stopNode();
@@ -3413,13 +3457,79 @@ void BlockchainBackend::restartBlockchain()
     }
 }
 
-void BlockchainBackend::stopNode()
+// Settings' Reset the database: stop the node, delete `path`, start it again.
+// `path` is the folder the confirmation named, and it is deleted only while it
+// is still the one Settings shows. The module is asked to stop whatever this
+// side believes: after a relaunch it may still run a node this side never
+// started, and a database must not be deleted under a live node.
+void BlockchainBackend::resetDatabase(QString path)
+{
+    setDatabaseResetError(QString());
+    if (status() == Stopping || m_resetDatabasePending) {
+        setDatabaseResetError(tr("The node is stopping. Try again once it has stopped."));
+        return;
+    }
+    if (path.isEmpty() || path != nodeDatabaseDir()) {
+        setNodeDataDir(nodeDatabaseDir());
+        setDatabaseResetError(
+            tr("The database folder has changed. Check the folder above and try again."));
+        return;
+    }
+    m_resetDatabasePath = path;
+    m_resetDatabasePending = true;
+    m_restartPending = true;
+    m_resumeMining = false;
+    stopNode(/*evenIfStopped=*/true);
+    if (status() != Stopping && m_resetDatabasePending) {
+        m_resetDatabasePending = false;
+        m_restartPending = false;
+        setDatabaseResetError(nodeModuleReachable()
+            ? tr("The node didn't stop, so its database was left as it is.")
+            : tr("The blockchain module isn't answering, so the database was left as it is."));
+    }
+}
+
+// Only the folder the reset was confirmed for, while Settings still shows it,
+// and only while it is what it claims to be: a real db* directory holding
+// neither the config nor the keystore.
+bool BlockchainBackend::removeNodeDatabase()
+{
+    const QString path = m_resetDatabasePath;
+    if (path.isEmpty() || path != nodeDatabaseDir()) {
+        setDatabaseResetError(
+            tr("The database folder changed while the node stopped, so nothing was deleted."));
+        return false;
+    }
+    const QFileInfo db(path);
+    const QString root = db.canonicalFilePath() + QLatin1Char('/');
+    const auto inside = [&root](const QString& file) {
+        const QString canonical = file.isEmpty() ? QString() : QFileInfo(file).canonicalFilePath();
+        return !canonical.isEmpty() && canonical.startsWith(root);
+    };
+    if (!db.isDir() || db.isSymLink() || !db.fileName().startsWith(QLatin1String("db"))
+        || inside(toLocalPath(userConfig().trimmed())) || inside(nodeKeystorePath())) {
+        setDatabaseResetError(
+            tr("%1 doesn't look like the node's database, so it was left as it is.").arg(path));
+        return false;
+    }
+    const bool removed = QDir(path).removeRecursively();
+    setNodeDataDir(nodeDatabaseDir());
+    if (!removed) {
+        setDatabaseResetError(
+            tr("Couldn't delete all of %1. Delete what is left by hand, then start the node.")
+                .arg(path));
+        return false;
+    }
+    return true;
+}
+
+void BlockchainBackend::stopNode(bool evenIfStopped)
 {
     // Error is included deliberately: it's an ambiguous state where the node
     // may still be running (e.g. a request/reply call errored while the node
     // kept producing blocks). Allowing Stop from Error lets it double as a
     // reconcile so the UI can return to a known-stopped state.
-    if (status() != Running && status() != Starting && status() != Error)
+    if (!evenIfStopped && status() != Running && status() != Starting && status() != Error)
         return;
 
     if (!m_blockchainClient) {
@@ -3462,7 +3572,12 @@ void BlockchainBackend::stopNode()
                 // Announce the refusal and hand the node back its previous
                 // state, so the hero tells the truth about what it is doing and
                 // the button comes back for another try.
+                if (self->m_resetDatabasePending) {
+                    self->setDatabaseResetError(
+                        tr("The node didn't stop, so its database was left as it is."));
+                }
                 self->m_restartPending = false;
+                self->m_resetDatabasePending = false;
                 self->m_resumeMining = false;
                 self->m_selfStopReason.clear();
                 emit self->stopFailed(r.error.toString());
@@ -3485,6 +3600,13 @@ void BlockchainBackend::finishStop()
     }
     m_restartPending = false;
     m_selfStopReason.clear();
+    if (m_resetDatabasePending) {
+        m_resetDatabasePending = false;
+        if (!removeNodeDatabase()) {
+            setStatus(Stopped);
+            return;
+        }
+    }
     startBlockchain();
 }
 
