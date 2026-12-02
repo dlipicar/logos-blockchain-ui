@@ -103,25 +103,357 @@ sections:
           state:
             base_folder: @DIR@/state
           YAML
+          mkdir -p "$B/fixtures/node-0.3.4"
+          # Real node 0.3.4 output (blockchain-ui 0.3.4/0.3.5): `init-config` with the
+          # arguments the module passed, plus the pow block 0.3.5's Quick start merged in.
+          cat > "$B/fixtures/node-0.3.4/keystore.yaml" <<'YAML'
+          public_keys:
+            VaucherMaster: a4f1a33e14eec2c2264cd361e677de54b1eabf1eb8f915169a55df94388e1519
+            BlendZk: 4bd830496096aebbfd0aa4f53f0374bc16c771d7310c6c6a57ab0e746dd5de08
+            PoWClaim: 8905f398aaf02035359458830f7acd1a57dc1602bcb4d544f230737b1421282c
+            SdpFunding: e50a571cb4e67da67b3c427e55a80151d142112857018acede03e4ff8aacd015
+            Stake: c7594029d33c0b344da4a764f05869a1f886f2c61c8ed6e554c427fa57c96f2a
+            LeaderFunding: 21aa3c4ec56d715027a93d5ff392e77a0b9933349419f3c0fbd41eceacec9f16
+            BlendSigning: 9cb43a39e637c4585fa8df4a4b747e4c2fc010f4a940c6dbecc3fbed6841f297
+            NetworkSwarm: ee46a609e817b540b73718a52d6ea52be0354c276ef75c49f049f3bb642a76e7
+          secret_keys:
+            NetworkSwarm: !Ed25519 2c5c89a7d317775aafebb8dad56b9e5ce4666d094aa538e026fe77673dcbc8f0
+            BlendSigning: !Ed25519 296e804deb076fa5a61e0aeae91bb914eb215cc4a51b08fee5172419f6c32487
+            PoWClaim: !Zk 2a3dee9e824eac1bd68343067d8e4279dc5709d4969ad7ed14803d59fef7e31f
+            SdpFunding: !Zk 5a6b4af24d32409ca918166b9ddf389bca6c8500eaeca8db02e2ec02d8371c17
+            BlendZk: !Zk 44e0e836dee94fc1ea061e1ee605159af34453ebd8f083f489c67b82e370cd12
+            VaucherMaster: !Zk 191479b7bae12984147eab97f5cc51233b93355b01709738bc68d30117a73830
+            LeaderFunding: !Zk 9e4f36d270b9496019d591a4ba680aedfc2e17d0f304d5a99d59eff9b1a5901a
+            Stake: !Zk 4d38a80099508d5dbe4cf0d55b2a75f55bef70bb896a35893c74af94091df72a
+          WARNING: Do not share your secret keys
+          YAML
+          cat > "$B/fixtures/node-0.3.4/user_config.yaml.in" <<'YAML'
+          network:
+            backend:
+              initial_peers:
+              - /ip4/203.0.113.10/udp/3000/quic-v1/p2p/12D3KooWh82pJGF9p7kpzb6eU326EFZf2cDnimbTFVeJtx1qtBmU
+          cryptarchia:
+            network:
+              bootstrap:
+                ibd:
+                  peers:
+                  - 12D3KooWh82pJGF9p7kpzb6eU326EFZf2cDnimbTFVeJtx1qtBmU
+          tracing:
+            logger:
+              file:
+                directory: @DIR@/logs
+          state:
+            base_folder: @DIR@/state
+          pow:
+            mining:
+              max_threads: 1
+              max_tickets_per_block: 1
+            auto_claim:
+              tick:
+                unit: seconds
+                value: 10
+          YAML
+          mkdir -p "$B/fixtures/node-0.3.0"
+          # Real node 0.3.0 output (blockchain-ui 0.3.1/0.3.2): a full config, keys inline.
+          cat > "$B/fixtures/node-0.3.0/keystore.yaml" <<'YAML'
+          public_keys:
+            LeaderFunding: a67e6848aa5548e5a97791c51bc404933174c94f72f3b17ee1115a68483bb720
+            BlendSigning: e85ac482530c1b7bbded44b9a8e8fb9329dda12a4da47a47ce852c906c7896f7
+            BlendZk: cfa7cf3b6ed8f54728009cc67697e8cc25c1e127b0322b4e0967995e8f9d6a1d
+            VaucherMaster: 9ceac7b2de88f838d66d8e2938f1d7335cb2eb33b8965607d275198ec0528c1a
+            SdpFunding: 2a3127fd955c44ff4ab57f0c342ad2a22d228781cc8bb0ca21849ce1637c9605
+            PoWClaim: 1c488910b8cce6760e703dd2df1a451d7ff7b34b5f02fdfdb46158acf89f3105
+            NetworkSwarm: 329c0bee3e48d0bfda56e9cf059ff0023d2db72d7563c601b4d68721a5acc2e6
+            Stake: 4e2ff06419fb1c2fd8ed831f5ec05c2316346cf03f91a510f10cc7378dcb141d
+          secret_keys:
+            SdpFunding: !Zk 76fa8dff99799feb3da0ba56eeecaa4026988b4b4efc62db2afe62673e47c42d
+            VaucherMaster: !Zk ab1d13aab017766ac39570da0560eb6e242850dcd0f03a90c283e467335a8229
+            Stake: !Zk 7e0c93afdb1954d918fae03d46311544779c7e0f94d142cbb8f941ad79b2cd2c
+            BlendZk: !Zk 7f148f24abcc8f635ad0e431bedef9628af1accc5fffd8fedcd05401a4270107
+            NetworkSwarm: !Ed25519 632d46da727f29d91db07a4cb7e0fa5da687362637554afbf8e4f24114aee857
+            BlendSigning: !Ed25519 20dd892c90b2911053ebab5919b98a282e0767370b4e08932f452c215893d69d
+            PoWClaim: !Zk 81112f0ce39856ee97e5fc1b02eccafa078582f931bdb226a688f0fb165c6b2f
+            LeaderFunding: !Zk 17681590de33e428c5ee421f1844087827327d899dc3a05e9a636e56d6a1831d
+          WARNING: Do not share your secret keys
+          YAML
+          cat > "$B/fixtures/node-0.3.0/user_config.yaml.in" <<'YAML'
+          network:
+            backend:
+              swarm:
+                host: 0.0.0.0
+                port: 3000
+                node_key: 632d46da727f29d91db07a4cb7e0fa5da687362637554afbf8e4f24114aee857
+                gossipsub:
+                  history_length: 5
+                  history_gossip: 3
+                  mesh_n: 6
+                  mesh_n_low: 5
+                  mesh_n_high: 12
+                  retain_scores: 4
+                  gossip_lazy: 6
+                  gossip_factor: 0.25
+                  heartbeat_initial_delay:
+                    secs: 5
+                    nanos: 0
+                  heartbeat_interval:
+                    secs: 1
+                    nanos: 0
+                  fanout_ttl:
+                    secs: 60
+                    nanos: 0
+                  check_explicit_peers_ticks: 300
+                  duplicate_cache_time:
+                    secs: 60
+                    nanos: 0
+                  validate_messages: false
+                  allow_self_origin: false
+                  do_px: false
+                  prune_peers: 0
+                  prune_backoff:
+                    secs: 60
+                    nanos: 0
+                  unsubscribe_backoff:
+                    secs: 10
+                    nanos: 0
+                  backoff_slack: 1
+                  flood_publish: true
+                  graft_flood_threshold:
+                    secs: 10
+                    nanos: 0
+                  mesh_outbound_min: 2
+                  opportunistic_graft_ticks: 60
+                  opportunistic_graft_peers: 2
+                  gossip_retransimission: 3
+                  max_messages_per_rpc: null
+                  max_ihave_length: 5000
+                  max_ihave_messages: 10
+                  iwant_followup_time:
+                    secs: 3
+                    nanos: 0
+                  published_message_ids_cache_time:
+                    secs: 10
+                    nanos: 0
+                kademlia:
+                  query_timeout_secs: null
+                  replication_factor: null
+                  parallelism: null
+                  disjoint_query_paths: null
+                  max_packet_size: null
+                  kbucket_inserts: null
+                  caching: null
+                  periodic_bootstrap_interval_secs: null
+                identify:
+                  agent_version: null
+                  interval_secs: null
+                  push_listen_addr_updates: null
+                  cache_size: null
+                  hide_listen_addrs: true
+                chain_sync:
+                  peer_response_timeout: 5000
+                  max_inbound_requests: 10
+                nat:
+                  type: traversal
+                  autonat:
+                    max_candidates: null
+                    probe_interval_millisecs: null
+                    retest_successful_external_addresses_interval:
+                      secs: 60
+                      nanos: 0
+                  mapping:
+                    timeout: '1.000000000'
+                    lease_duration:
+                      secs: 7200
+                      nanos: 0
+                    max_retries: 3
+                    renewal_delay_fraction: 0.8
+                    retry_interval:
+                      secs: 30
+                      nanos: 0
+                  gateway_monitor:
+                    check_interval:
+                      secs: 300
+                      nanos: 0
+              initial_peers:
+              - /ip4/203.0.113.10/udp/3000/quic-v1/p2p/12D3KooWh82pJGF9p7kpzb6eU326EFZf2cDnimbTFVeJtx1qtBmU
+          blend:
+            non_ephemeral_signing_key_id: e85ac482530c1b7bbded44b9a8e8fb9329dda12a4da47a47ce852c906c7896f7
+            core:
+              backend:
+                listening_address: /ip4/0.0.0.0/udp/3400/quic-v1
+                max_dial_attempts_per_peer: 3
+                peering_degree_check_interval: '60.000000000'
+              zk:
+                secret_key_kms_id: cfa7cf3b6ed8f54728009cc67697e8cc25c1e127b0322b4e0967995e8f9d6a1d
+            edge:
+              backend:
+                max_dial_attempts_per_peer_per_message: 1
+                replication_factor: 1
+            abstain_on_failure: false
+          cryptarchia:
+            service:
+              bootstrap:
+                prolonged_bootstrap_period: '3600.000000000'
+                force_bootstrap: false
+                offline_grace_period:
+                  grace_period: '1200.000000000'
+                  state_recording_interval: '60.000000000'
+              sync:
+                block_provider:
+                  batch_size: 1000
+            network:
+              bootstrap:
+                ibd:
+                  peers:
+                  - 12D3KooWh82pJGF9p7kpzb6eU326EFZf2cDnimbTFVeJtx1qtBmU
+                  delay_before_new_download:
+                    secs: 10
+                    nanos: 0
+                  tips_fetch_max_attempts: 3
+                  tips_fetch_min_delay:
+                    secs: 0
+                    nanos: 250000000
+                  tips_fetch_max_delay:
+                    secs: 1
+                    nanos: 0
+                  round_delay:
+                    secs: 1
+                    nanos: 0
+              sync:
+                orphan:
+                  max_orphan_cache_size: 1000
+                  max_rejected_cache_size: 1000
+                tip_poll:
+                  enabled: true
+                  lag_threshold_blocks: 3
+                  max_peers_to_sample: 5
+              network:
+                max_connected_peers_to_try_download: 16
+                max_discovered_peers_to_try_download: 16
+            leader:
+              wallet:
+                max_tx_fee: 18446744073709551615
+                funding_pk: a67e6848aa5548e5a97791c51bc404933174c94f72f3b17ee1115a68483bb720
+          time:
+            backend:
+              server: pool.ntp.org:123
+              client:
+                timeout: '5.000000000'
+                listening_interface: 0.0.0.0
+              update_interval: '15.000000000'
+          sdp:
+            declaration_id: null
+            wallet:
+              max_tx_fee: 18446744073709551615
+              funding_pk: 2a3127fd955c44ff4ab57f0c342ad2a22d228781cc8bb0ca21849ce1637c9605
+            active_message_tracker:
+              status_check_interval_in_tip_changes: 3
+          api:
+            backend:
+              listen_address: 127.0.0.1:8080
+              cors_origins: []
+              timeout: 30
+              max_body_size: 10485760
+              max_concurrent_requests: 500
+          storage:
+            backend:
+              folder_name: ./db
+              read_only: false
+              column_family: blocks
+          kms:
+            backend:
+              keys:
+                2a3127fd955c44ff4ab57f0c342ad2a22d228781cc8bb0ca21849ce1637c9605: !Zk 76fa8dff99799feb3da0ba56eeecaa4026988b4b4efc62db2afe62673e47c42d
+                4e2ff06419fb1c2fd8ed831f5ec05c2316346cf03f91a510f10cc7378dcb141d: !Zk 7e0c93afdb1954d918fae03d46311544779c7e0f94d142cbb8f941ad79b2cd2c
+                a67e6848aa5548e5a97791c51bc404933174c94f72f3b17ee1115a68483bb720: !Zk 17681590de33e428c5ee421f1844087827327d899dc3a05e9a636e56d6a1831d
+                1c488910b8cce6760e703dd2df1a451d7ff7b34b5f02fdfdb46158acf89f3105: !Zk 81112f0ce39856ee97e5fc1b02eccafa078582f931bdb226a688f0fb165c6b2f
+                cfa7cf3b6ed8f54728009cc67697e8cc25c1e127b0322b4e0967995e8f9d6a1d: !Zk 7f148f24abcc8f635ad0e431bedef9628af1accc5fffd8fedcd05401a4270107
+                329c0bee3e48d0bfda56e9cf059ff0023d2db72d7563c601b4d68721a5acc2e6: !Ed25519 632d46da727f29d91db07a4cb7e0fa5da687362637554afbf8e4f24114aee857
+                e85ac482530c1b7bbded44b9a8e8fb9329dda12a4da47a47ce852c906c7896f7: !Ed25519 20dd892c90b2911053ebab5919b98a282e0767370b4e08932f452c215893d69d
+                9ceac7b2de88f838d66d8e2938f1d7335cb2eb33b8965607d275198ec0528c1a: !Zk ab1d13aab017766ac39570da0560eb6e242850dcd0f03a90c283e467335a8229
+          mempool:
+            tx_ttl: '86400.000000000'
+          wallet:
+            known_keys:
+              9ceac7b2de88f838d66d8e2938f1d7335cb2eb33b8965607d275198ec0528c1a: 9ceac7b2de88f838d66d8e2938f1d7335cb2eb33b8965607d275198ec0528c1a
+              a67e6848aa5548e5a97791c51bc404933174c94f72f3b17ee1115a68483bb720: a67e6848aa5548e5a97791c51bc404933174c94f72f3b17ee1115a68483bb720
+              2a3127fd955c44ff4ab57f0c342ad2a22d228781cc8bb0ca21849ce1637c9605: 2a3127fd955c44ff4ab57f0c342ad2a22d228781cc8bb0ca21849ce1637c9605
+              cfa7cf3b6ed8f54728009cc67697e8cc25c1e127b0322b4e0967995e8f9d6a1d: cfa7cf3b6ed8f54728009cc67697e8cc25c1e127b0322b4e0967995e8f9d6a1d
+              1c488910b8cce6760e703dd2df1a451d7ff7b34b5f02fdfdb46158acf89f3105: 1c488910b8cce6760e703dd2df1a451d7ff7b34b5f02fdfdb46158acf89f3105
+              4e2ff06419fb1c2fd8ed831f5ec05c2316346cf03f91a510f10cc7378dcb141d: 4e2ff06419fb1c2fd8ed831f5ec05c2316346cf03f91a510f10cc7378dcb141d
+            voucher_master_key_id: 9ceac7b2de88f838d66d8e2938f1d7335cb2eb33b8965607d275198ec0528c1a
+            pending_note_expiry_blocks: 10
+          pow:
+            mining:
+              max_threads: null
+              max_tickets_per_block: 4
+            auto_claim:
+              targets:
+              - public_key: 1c488910b8cce6760e703dd2df1a451d7ff7b34b5f02fdfdb46158acf89f3105
+                threshold: 18446744073709551615
+              tick:
+                unit: seconds
+                value: 10
+          tracing:
+            logger:
+              file:
+                directory: @DIR@/logs
+                prefix: '1796122721'
+                appender_type: !Rolling
+                  rotation: Hourly
+                  retention: !MaxFiles
+                    max_files: 10
+                  compression: None
+              loki: null
+              gelf: null
+              otlp: null
+              stdout: true
+              stderr: false
+            tracing: None
+            filter: !Env
+              filters:
+                tower: WARN
+                hyper: WARN
+                libp2p_gossipsub: ERROR
+                opentelemetry_sdk: WARN
+                '*': WARN
+                rustls: WARN
+                hyper_util: WARN
+                h2: WARN
+                reqwest: WARN
+                opentelemetry: WARN
+                logos_blockchain: INFO
+                tonic: WARN
+            metrics: None
+            console: None
+            level: INFO
+          state:
+            base_folder: @DIR@/state
+          YAML
           cat > "$B/mk.sh" <<'SH'
           # mk.sh <scenario> <variant> [nosettings]
           set -eu
           B=/tmp/bcui-scenarios; S="$B/$1"
-          F="$B/fixtures/node-0.4.0"
+          case "$2" in node-*) F="$B/fixtures/$2" ;; *) F="$B/fixtures/node-0.4.0" ;; esac
           rm -rf "$S"; mkdir -p "$S/node" "$S/user/BlockchainUI"
           sed "s#@DIR@#$S/node#g" "$F/user_config.yaml.in" > "$S/node/user_config.yaml"
           cp "$F/keystore.yaml" "$S/node/keystore.yaml"
           case "$2" in
-            valid) ;;
+            valid|node-0.3.4|node-0.3.0) ;;
             # A setting this release no longer has: refused as written for an
             # older release.
             removed-setting) printf 'legacy_setting: true\n' >> "$S/node/user_config.yaml" ;;
+            no-keystore) rm "$S/node/keystore.yaml" ;;
+            # A typo from editing by hand.
+            garbage) printf 'network: [this is not\n  valid yaml\n' > "$S/node/user_config.yaml" ;;
+            newer) sed -i.orig 's/^version: 0.4.0$/version: 9.9.9/' "$S/node/user_config.yaml"
+                   rm "$S/node/user_config.yaml.orig" ;;
             # What 0.3.4–0.4.0's Advanced setup left behind: auto-claim off.
             targets-off) printf 'pow:\n  auto_claim:\n    targets: []\n' >> "$S/node/user_config.yaml" ;;
             # No peers and a 10 s bootstrap: online about 10 s after Start, and up
             # until stopped. With the unreachable peer, the node gives up on
             # catching up and shuts itself down about 20 s after starting.
-            isolated) cat > "$S/node/user_config.yaml" <<YAML
+            # isolated-off: the same, with auto-claim off (targets: []).
+            isolated|isolated-off) cat > "$S/node/user_config.yaml" <<YAML
           version: 0.4.0
           network:
             backend:
@@ -145,7 +477,14 @@ sections:
               max_threads: 1
               max_tickets_per_block: 1
           YAML
-              ;;
+              if [ "$2" = isolated-off ]; then
+                printf '  auto_claim:\n    targets: []\n' >> "$S/node/user_config.yaml"
+              fi ;;
+            # Synthetic: no blockchain-ui release wrote this shape (the node's own
+            # 0.3.2 did). No version, and a duration as bare seconds.
+            v032-shape) sed -i.orig '/^version: 0.4.0$/d' "$S/node/user_config.yaml"
+                        rm "$S/node/user_config.yaml.orig"
+                        printf 'api:\n  backend:\n    timeout: 10\n' >> "$S/node/user_config.yaml" ;;
             *) echo "mk.sh: unknown variant $2" >&2; exit 2 ;;
           esac
           if [ "${3:-}" != nosettings ]; then
@@ -160,7 +499,7 @@ sections:
           SH
           ls -R "$B"
         code_block: |
-          sh /tmp/bcui-scenarios/mk.sh <scenario> valid|targets-off|isolated|removed-setting [nosettings]
+          sh /tmp/bcui-scenarios/mk.sh <scenario> valid|targets-off|isolated|isolated-off|removed-setting|no-keystore|garbage|newer|v032-shape|node-0.3.4|node-0.3.0 [nosettings]
 
   # ── Row 2 ──────────────────────────────────────────────────────────────────
   - title: "Row 2: no config → Advanced → Generate"
@@ -425,6 +764,103 @@ sections:
           echo "row 2c on disk: the chosen target"
         expect_contains: ["row 2c on disk: the chosen target"]
 
+  # ── Row 3 ──────────────────────────────────────────────────────────────────
+  - title: "Row 3: no config → Advanced → Use an existing file"
+    step: true
+    text: |
+      Setup's second route points the app at a file and starts the node on
+      it. The outcome is that file's row; here it is a valid 0.4.0 config, so
+      the node runs, and the next launch restores the same file.
+    steps:
+      - title: "A valid config, not yet chosen"
+        run: "sh /tmp/bcui-scenarios/mk.sh r3 valid nosettings"
+      - title: "First launch: pick the file, start"
+        ui_test:
+          launch: "nix run github:logos-blockchain/logos-blockchain-ui{release} --no-write-lock-file -- --height 1000 --user-dir /tmp/bcui-scenarios/r3/user"
+          qt_mcp: "result-mcp"
+          build_timeout: 3600
+          launch_timeout: 3600
+          tests:
+            - *loaded
+            - *advanced
+            - *pause-short
+            - name: "Use an existing config"
+              action: click_object
+              find_by: "objectName"
+              find_value: "setupExistingCard"
+            - *pause-short
+            - name: "Point at the file"
+              action: set_text
+              find_by: "objectName"
+              find_value: "setupUserConfigField"
+              value: "/tmp/bcui-scenarios/r3/node/user_config.yaml"
+            - name: "The button starts the node"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "onboardingAdvanceButton"
+              property: "text"
+              value: "Start node"
+            - *advance
+            - *running
+      - title: "On disk: the choice is saved"
+        run: |
+          set -eu
+          grep -Fqx 'userConfigPath=/tmp/bcui-scenarios/r3/node/user_config.yaml' /tmp/bcui-scenarios/r3/user/BlockchainUI/settings.ini
+          echo "row 3 on disk: ok"
+        expect_contains: ["row 3 on disk: ok"]
+      - title: "Second launch: same file"
+        ui_test:
+          launch: "nix run github:logos-blockchain/logos-blockchain-ui{release} --no-write-lock-file -- --height 1000 --user-dir /tmp/bcui-scenarios/r3/user"
+          qt_mcp: "result-mcp"
+          build_timeout: 3600
+          launch_timeout: 3600
+          tests:
+            - *loaded
+            - *on-dashboard
+            - name: "Settings shows the same file"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "settingsUserConfigField"
+              property: "text"
+              value: "/tmp/bcui-scenarios/r3/node/user_config.yaml"
+
+  # ── Row 4 ──────────────────────────────────────────────────────────────────
+  - title: "Row 4: valid 0.4.0 config → Start"
+    step: true
+    steps:
+      - title: "A valid config, already chosen"
+        run: "sh /tmp/bcui-scenarios/mk.sh r4 valid"
+      - title: "First launch: Start"
+        ui_test:
+          launch: "nix run github:logos-blockchain/logos-blockchain-ui{release} --no-write-lock-file -- --height 1000 --user-dir /tmp/bcui-scenarios/r4/user"
+          qt_mcp: "result-mcp"
+          build_timeout: 3600
+          launch_timeout: 3600
+          tests:
+            - *loaded
+            - *on-dashboard
+            - *start
+            - *running
+            - &no-dialog
+              name: "No refusal"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "configUpgradeDialog"
+              property: "visible"
+              value: false
+      - title: "Second launch: the same"
+        ui_test:
+          launch: "nix run github:logos-blockchain/logos-blockchain-ui{release} --no-write-lock-file -- --height 1000 --user-dir /tmp/bcui-scenarios/r4/user"
+          qt_mcp: "result-mcp"
+          build_timeout: 3600
+          launch_timeout: 3600
+          tests:
+            - *loaded
+            - *on-dashboard
+            - *start
+            - *running
+            - *no-dialog
+
   # ── Row 5 ──────────────────────────────────────────────────────────────────
   - title: "Row 5: valid config → Settings → Start a new node"
     step: true
@@ -512,7 +948,8 @@ sections:
     text: |
       Each run of the wizard starts the Fund step from the defaults again:
       auto-claim switched off, No cap or a typed threshold for one new node
-      do not carry over to the next.
+      do not carry over to the next. Nor does "I saved my keys": the second
+      node's keys are new, and nobody has saved them yet.
     steps:
       - title: "A valid config, already chosen"
         run: "sh /tmp/bcui-scenarios/mk.sh r5b valid"
@@ -575,6 +1012,13 @@ sections:
               timeout: 30000
             - *pause-step
             - *on-keys
+            - name: "\"I saved my keys\" starts unticked for node-3's new keys"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "keysAcknowledgeCheckbox"
+              property: "checked"
+              value: false
+            - *ack-keys
             - *advance
             - *pause-step
             - *on-fund
@@ -604,6 +1048,197 @@ sections:
           grep -Fqx '    targets: []' /tmp/bcui-scenarios/r5b/node/node-2/user_config.yaml
           echo "row 5b on disk: node-2 off"
         expect_contains: ["row 5b on disk: node-2 off"]
+
+  # ── Row 6 ──────────────────────────────────────────────────────────────────
+  - title: "Row 6: the database folder Settings offers to reset"
+    step: true
+    text: |
+      Settings' Reset the database says to stop the node, delete the folder
+      shown, and start again. It looked for `db` or `state/db`, so it never
+      found a 0.4.0 node's database (`db-v2`) and said there was none yet. It
+      now finds the `db*` folder written to last, in both layouts: inside
+      `state/` (the node's defaults) and beside it (an absolute storage path,
+      which the nodes the app creates have). It also refreshes when the node
+      starts or stops, since the database appears on the first run, and shows
+      the database, not the node's folder, after a relaunch.
+    steps:
+      - title: "A valid config, already chosen"
+        run: "sh /tmp/bcui-scenarios/mk.sh r6 valid"
+      - title: "Run the node once: the database is inside state/"
+        ui_test:
+          launch: "nix run github:logos-blockchain/logos-blockchain-ui{release} --no-write-lock-file -- --height 1000 --user-dir /tmp/bcui-scenarios/r6/user"
+          qt_mcp: "result-mcp"
+          build_timeout: 3600
+          launch_timeout: 3600
+          tests:
+            - *loaded
+            - *start
+            - *running
+            - name: "(the node writes its database)"
+              action: sleep
+              ms: 5000
+            - name: "Stop"
+              action: click_object
+              find_by: "objectName"
+              find_value: "nodeRunButton"
+            - *stopped
+            - name: "Settings shows the node's database"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "settingsDatabasePath"
+              property: "value"
+              value: "/tmp/bcui-scenarios/r6/node/state/db-v2"
+      - title: "Beside state/, with an older database left inside it"
+        run: |
+          set -eu; N=/tmp/bcui-scenarios/r6/node
+          rm -rf "$N/state/db-v2"; mkdir -p "$N/state/db"
+          sleep 1; mkdir -p "$N/db-v2"
+          echo "laid out"
+      - title: "Settings shows the one written last, beside state/"
+        ui_test:
+          launch: "nix run github:logos-blockchain/logos-blockchain-ui{release} --no-write-lock-file -- --height 1000 --user-dir /tmp/bcui-scenarios/r6/user"
+          qt_mcp: "result-mcp"
+          build_timeout: 3600
+          launch_timeout: 3600
+          tests:
+            - *loaded
+            - *pause-short
+            - name: "The database written last, beside state/"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "settingsDatabasePath"
+              property: "value"
+              value: "/tmp/bcui-scenarios/r6/node/db-v2"
+
+  # ── Row 7 ──────────────────────────────────────────────────────────────────
+  - title: "Row 7: a config the node can upgrade → Start"
+    step: true
+    text: |
+      The node upgrades a config only when its migration changes something.
+      None of blockchain-ui's own releases wrote such a config: 0.3.5's runs
+      unchanged (row 9g) and 0.3.2's is refused (row 9, real config). So this
+      one is synthetic, in the shape the node's own 0.3.2 release wrote: no
+      `version`, a duration as bare seconds. Start upgrades it in place, keeps
+      the original as `.0.3.2.bak`, and runs; the next start has nothing left
+      to upgrade.
+    steps:
+      - title: "A 0.3.2-shaped config, chosen"
+        run: "sh /tmp/bcui-scenarios/mk.sh r7 v032-shape"
+      - title: "Start"
+        ui_test:
+          launch: "nix run github:logos-blockchain/logos-blockchain-ui{release} --no-write-lock-file -- --height 1000 --user-dir /tmp/bcui-scenarios/r7/user"
+          qt_mcp: "result-mcp"
+          build_timeout: 3600
+          launch_timeout: 3600
+          tests:
+            - *loaded
+            - *start
+            - *running
+            - *no-dialog
+      - title: "On disk: upgraded, original kept"
+        run: |
+          set -eu; B=/tmp/bcui-scenarios; N=$B/r7/node
+          head -1 "$N/user_config.yaml" | grep -Fqx 'version: 0.4.0'
+          grep -Fqx '    timeout: 10s' "$N/user_config.yaml"
+          grep -Fqx '    timeout: 10' "$N/user_config.yaml.0.3.2.bak"
+          grep -q 'Upgraded the 0.3.2 config' $B/r7/user/logs/basecamp_*.log
+          cksum < "$N/user_config.yaml" > $B/r7/config.after-first
+          echo "row 7 on disk: upgraded"
+        expect_contains: ["row 7 on disk: upgraded"]
+      - title: "Second launch: Start again"
+        ui_test:
+          launch: "nix run github:logos-blockchain/logos-blockchain-ui{release} --no-write-lock-file -- --height 1000 --user-dir /tmp/bcui-scenarios/r7/user"
+          qt_mcp: "result-mcp"
+          build_timeout: 3600
+          launch_timeout: 3600
+          tests:
+            - *loaded
+            - *start
+            - *running
+            - *no-dialog
+      - title: "On disk: nothing more to upgrade"
+        run: |
+          set -eu; B=/tmp/bcui-scenarios; N=$B/r7/node
+          cksum < "$N/user_config.yaml" | cmp -s - $B/r7/config.after-first
+          test "$(ls "$N" | grep -c '\.bak$')" -eq 1
+          echo "row 7 second run: unchanged"
+        expect_contains: ["row 7 second run: unchanged"]
+
+  # ── Row 9 ──────────────────────────────────────────────────────────────────
+  - title: "Row 9: a config this release refuses → Start"
+    step: true
+    text: |
+      A setting this release no longer has, beside a good keystore. Nothing
+      judges a config before Start; Start gets "This config can't be updated",
+      with Start fresh.
+    steps:
+      - title: "A config with a removed setting, already chosen"
+        run: "sh /tmp/bcui-scenarios/mk.sh r9 removed-setting"
+      - title: "Start"
+        ui_test:
+          launch: "nix run github:logos-blockchain/logos-blockchain-ui{release} --no-write-lock-file -- --height 1000 --user-dir /tmp/bcui-scenarios/r9/user"
+          qt_mcp: "result-mcp"
+          build_timeout: 3600
+          launch_timeout: 3600
+          tests:
+            - *loaded
+            - *no-dialog
+            - *start
+            - &refused-stale
+              name: "Refused as an old config"
+              action: wait_for
+              texts: ["This config is from an older release, so the node can't start with it."]
+              timeout: 30000
+            - &dialog-up
+              name: "The dialog is up"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "configUpgradeDialog"
+              property: "visible"
+              value: true
+            - name: "Its reason"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "configUpgradeDialog"
+              property: "refusalReason"
+              value: "This config was written for an older version. These settings no longer exist: legacy_setting"
+            - &start-fresh-offered
+              name: "Start fresh is offered"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "configStartFreshButton"
+              property: "visible"
+              value: true
+
+  - title: "Row 9, real config: a 0.3.1/0.3.2 setup → Start"
+    step: true
+    text: |
+      What blockchain-ui 0.3.1/0.3.2 wrote (node 0.3.0's `init-config`): a
+      full config with the keys inline. 0.4.0 refuses it for a setting it no
+      longer has. Node 0.3.4 — what 0.3.4/0.3.5 ran — refused it too (checked
+      with its `--check-config`: `tracing: None` is no longer a valid
+      `Layer`), so nobody went from 0.3.5 to 0.4.0 with one of these.
+    steps:
+      - title: "The 0.3.2 config, chosen"
+        run: "sh /tmp/bcui-scenarios/mk.sh r9real node-0.3.0"
+      - title: "Start"
+        ui_test:
+          launch: "nix run github:logos-blockchain/logos-blockchain-ui{release} --no-write-lock-file -- --height 1000 --user-dir /tmp/bcui-scenarios/r9real/user"
+          qt_mcp: "result-mcp"
+          build_timeout: 3600
+          launch_timeout: 3600
+          tests:
+            - *loaded
+            - *start
+            - *refused-stale
+            - *dialog-up
+            - name: "Its reason"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "configUpgradeDialog"
+              property: "refusalReason"
+              value: "This config was written for an older version. These settings no longer exist: sdp.declaration_id"
+            - *start-fresh-offered
 
   # ── Row 9b ─────────────────────────────────────────────────────────────────
   - title: "Row 9b: refused config in the data folder → Start fresh"
@@ -642,11 +1277,7 @@ sections:
           tests:
             - *loaded
             - *start
-            - &refused-stale
-              name: "Refused as an old config"
-              action: wait_for
-              texts: ["This config is from an older release, so the node can't start with it."]
-              timeout: 30000
+            - *refused-stale
             - name: "The dialog is up"
               action: expect_property
               find_by: "objectName"
@@ -706,6 +1337,60 @@ sections:
             - *start
             - *running
 
+  # ── Row 9c ─────────────────────────────────────────────────────────────────
+  - title: "Row 9c: refused config → Not now"
+    step: true
+    steps:
+      - title: "A refused config, chosen"
+        run: "sh /tmp/bcui-scenarios/mk.sh r9c removed-setting"
+      - title: "Dismiss it, Start again"
+        ui_test:
+          launch: "nix run github:logos-blockchain/logos-blockchain-ui{release} --no-write-lock-file -- --height 1000 --user-dir /tmp/bcui-scenarios/r9c/user"
+          qt_mcp: "result-mcp"
+          build_timeout: 3600
+          launch_timeout: 3600
+          tests:
+            - *loaded
+            - *start
+            - *refused-stale
+            - *dialog-up
+            - name: "Not now"
+              action: click_object
+              find_by: "objectName"
+              find_value: "configUpgradeDismissButton"
+            - *pause-short
+            - &dialog-gone
+              name: "The dialog steps aside"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "configUpgradeDialog"
+              property: "visible"
+              value: false
+            - name: "The banner still says why"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "nodeOffNotice"
+              property: "message"
+              value: "This config is from an older release, so the node can't start with it."
+            - *start
+            - name: "(the start is tried again, and refused)"
+              action: sleep
+              ms: 3000
+            - *dialog-up
+      - title: "Second launch: no verdict until Start, then the same dialog"
+        ui_test:
+          launch: "nix run github:logos-blockchain/logos-blockchain-ui{release} --no-write-lock-file -- --height 1000 --user-dir /tmp/bcui-scenarios/r9c/user"
+          qt_mcp: "result-mcp"
+          build_timeout: 3600
+          launch_timeout: 3600
+          tests:
+            - *loaded
+            - *on-dashboard
+            - *no-dialog
+            - *start
+            - *refused-stale
+            - *dialog-up
+
   # ── Row 9d ─────────────────────────────────────────────────────────────────
   - title: "Row 9d: Start fresh → leave before generating"
     step: true
@@ -763,6 +1448,309 @@ sections:
             - *same-refused-file
             - *start
             - *refused-stale
+
+  # ── Row 9g ─────────────────────────────────────────────────────────────────
+  - title: "Row 9g: a config from a 0.3.5 Quick start → Start"
+    step: true
+    text: |
+      The #111 tester came from 0.3.5, so the table guessed 0.4.0 refuses what
+      0.3.5 wrote (issue H). A real one — node 0.3.4's `init-config` with the
+      module's arguments, plus the mining block 0.3.5's Quick start merges in —
+      runs as it is: it has no `version`, so 0.4.0 reads it as 0.3.2, and the
+      upgrade changes nothing in it, so the file is not even rewritten. The
+      refused config must have come from somewhere else.
+    steps:
+      - title: "The 0.3.5 config, chosen"
+        run: |
+          set -eu
+          sh /tmp/bcui-scenarios/mk.sh r9g node-0.3.4
+          cksum < /tmp/bcui-scenarios/r9g/node/user_config.yaml > /tmp/bcui-scenarios/r9g/config.before
+      - title: "Start"
+        ui_test:
+          launch: "nix run github:logos-blockchain/logos-blockchain-ui{release} --no-write-lock-file -- --height 1000 --user-dir /tmp/bcui-scenarios/r9g/user"
+          qt_mcp: "result-mcp"
+          build_timeout: 3600
+          launch_timeout: 3600
+          tests:
+            - *loaded
+            - *start
+            - *running
+            - *no-dialog
+      - title: "On disk: the config is as it was, no backup"
+        run: |
+          set -eu; N=/tmp/bcui-scenarios/r9g/node
+          cksum < "$N/user_config.yaml" | cmp -s - /tmp/bcui-scenarios/r9g/config.before
+          for f in "$N"/user_config.yaml.*.bak; do if [ -e "$f" ]; then echo "backup: $f"; exit 1; fi; done
+          echo "row 9g on disk: unchanged"
+        expect_contains: ["row 9g on disk: unchanged"]
+      - title: "Second launch: runs again"
+        ui_test:
+          launch: "nix run github:logos-blockchain/logos-blockchain-ui{release} --no-write-lock-file -- --height 1000 --user-dir /tmp/bcui-scenarios/r9g/user"
+          qt_mcp: "result-mcp"
+          build_timeout: 3600
+          launch_timeout: 3600
+          tests:
+            - *loaded
+            - *start
+            - *running
+            - *no-dialog
+
+  # ── Row 10 ─────────────────────────────────────────────────────────────────
+  - title: "Row 10: a config whose keystore is missing → Start"
+    step: true
+    text: |
+      The node finds the config sound but not its keys. The dialog says the
+      keystore is missing, shows where the node looks for it, and says what
+      to do: copy a backed-up keystore there and Start again; Start fresh, a
+      new wallet, is the other way out. It used to call this config "written
+      for an older release". Here the keystore is put back while the dialog
+      is dismissed, and the next Start runs the node.
+    steps:
+      - title: "A good config, no keystore beside it"
+        run: "sh /tmp/bcui-scenarios/mk.sh r10 no-keystore"
+      - title: "Put the keystore back 40 s after the app has started"
+        run: |
+          S=/tmp/bcui-scenarios/r10
+          (until [ -d "$S/user/module_data/blockchain_module" ]; do sleep 1; done
+           sleep 40; cp /tmp/bcui-scenarios/fixtures/node-0.4.0/keystore.yaml "$S/node/") \
+            >/dev/null 2>&1 &
+          echo "scheduled"
+      - title: "Start; the dialog; the keystore comes back; Start again"
+        ui_test:
+          launch: "nix run github:logos-blockchain/logos-blockchain-ui{release} --no-write-lock-file -- --height 1000 --user-dir /tmp/bcui-scenarios/r10/user"
+          qt_mcp: "result-mcp"
+          build_timeout: 3600
+          launch_timeout: 3600
+          tests:
+            - *loaded
+            - *start
+            - name: "Refused: the keystore is missing"
+              action: wait_for
+              texts: ["This config's keystore is missing, so the node can't start."]
+              timeout: 30000
+            - *dialog-up
+            - name: "It says the keystore is missing"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "configUpgradeDialog"
+              property: "title"
+              value: "This config's keystore is missing"
+            - name: "and where the node looks for it"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "configKeystorePath"
+              property: "value"
+              value: "/tmp/bcui-scenarios/r10/node/keystore.yaml"
+            - &start-fresh-offered-2
+              name: "Start fresh is the other way out"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "configStartFreshButton"
+              property: "visible"
+              value: true
+            - &not-now
+              name: "Not now"
+              action: click_object
+              find_by: "objectName"
+              find_value: "configUpgradeDismissButton"
+            - name: "(the keystore is put back meanwhile)"
+              action: sleep
+              ms: 50000
+            - *start
+            - *running
+            - name: "(Stop Node shows while starting too: wait for a refusal)"
+              action: sleep
+              ms: 5000
+            - name: "No refusal: the node runs"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "configUpgradeDialog"
+              property: "visible"
+              value: false
+
+  # ── Row 11 ─────────────────────────────────────────────────────────────────
+  - title: "Row 11: an unreadable config → Start"
+    step: true
+    text: |
+      "This config can't be read" with the parser's words, as before, and
+      now where the file is and what to do: fix it in a text editor and Start
+      again, or Start fresh. Here the file is fixed while the dialog is
+      dismissed, and the next Start runs the node.
+    steps:
+      - title: "Broken YAML, chosen"
+        run: "sh /tmp/bcui-scenarios/mk.sh r11 garbage"
+      - title: "Fix the file 40 s after the app has started"
+        run: |
+          S=/tmp/bcui-scenarios/r11
+          (until [ -d "$S/user/module_data/blockchain_module" ]; do sleep 1; done
+           sleep 40
+           sed "s#@DIR@#$S/node#g" /tmp/bcui-scenarios/fixtures/node-0.4.0/user_config.yaml.in \
+             > "$S/node/user_config.yaml") >/dev/null 2>&1 &
+          echo "scheduled"
+      - title: "Start; the dialog; the file is fixed; Start again"
+        ui_test:
+          launch: "nix run github:logos-blockchain/logos-blockchain-ui{release} --no-write-lock-file -- --height 1000 --user-dir /tmp/bcui-scenarios/r11/user"
+          qt_mcp: "result-mcp"
+          build_timeout: 3600
+          launch_timeout: 3600
+          tests:
+            - *loaded
+            - *start
+            - name: "Refused as unreadable"
+              action: wait_for
+              texts: ["This config can't be read, so the node can't start."]
+              timeout: 30000
+            - *dialog-up
+            - name: "Its reason, the parser's words"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "configUpgradeDialog"
+              property: "refusalReason"
+              value: "This config file could not be read: did not find expected ',' or ']' at line 3 column 1, while parsing a flow sequence at line 1 column 10"
+            - name: "and where the file is"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "configFilePath"
+              property: "value"
+              value: "/tmp/bcui-scenarios/r11/node/user_config.yaml"
+            - *start-fresh-offered-2
+            - *not-now
+            - name: "(the file is fixed meanwhile)"
+              action: sleep
+              ms: 50000
+            - *start
+            - *running
+            - name: "(Stop Node shows while starting too: wait for a refusal)"
+              action: sleep
+              ms: 5000
+            - name: "No refusal: the node runs"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "configUpgradeDialog"
+              property: "visible"
+              value: false
+
+  # ── Row 12 ─────────────────────────────────────────────────────────────────
+  - title: "Row 12: a config written by a newer node → Start"
+    step: true
+    text: |
+      The dialog says the config is from a newer version and to update the
+      app; Start fresh is the other way out. When the newer node's copy from
+      before its upgrade (`user_config.yaml.0.4.0.bak`) is beside the file,
+      the dialog names it too.
+    steps:
+      - title: "version: 9.9.9, chosen"
+        run: "sh /tmp/bcui-scenarios/mk.sh r12 newer"
+      - title: "Start"
+        ui_test:
+          launch: "nix run github:logos-blockchain/logos-blockchain-ui{release} --no-write-lock-file -- --height 1000 --user-dir /tmp/bcui-scenarios/r12/user"
+          qt_mcp: "result-mcp"
+          build_timeout: 3600
+          launch_timeout: 3600
+          tests:
+            - *loaded
+            - *start
+            - &refused-newer
+              name: "Refused: from a newer version"
+              action: wait_for
+              texts: ["This config is from a newer version, so the node can't start."]
+              timeout: 30000
+            - *dialog-up
+            - name: "It says so"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "configUpgradeDialog"
+              property: "title"
+              value: "This config is from a newer version"
+            - name: "with the versions"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "configUpgradeDialog"
+              property: "refusalReason"
+              value: "This config was written by node 9.9.9; this app runs node 0.4.0."
+            - name: "No backup to offer"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "configBackupPath"
+              property: "visible"
+              value: false
+            - *start-fresh-offered-2
+      - title: "The newer node's pre-upgrade copy, beside it"
+        run: |
+          set -eu; S=/tmp/bcui-scenarios/r12
+          sed "s#@DIR@#$S/node#g" /tmp/bcui-scenarios/fixtures/node-0.4.0/user_config.yaml.in \
+            > "$S/node/user_config.yaml.0.4.0.bak"
+          echo "placed"
+      - title: "Start again: the dialog names it"
+        ui_test:
+          launch: "nix run github:logos-blockchain/logos-blockchain-ui{release} --no-write-lock-file -- --height 1000 --user-dir /tmp/bcui-scenarios/r12/user"
+          qt_mcp: "result-mcp"
+          build_timeout: 3600
+          launch_timeout: 3600
+          tests:
+            - *loaded
+            - *start
+            - *refused-newer
+            - *dialog-up
+            - name: "The backup is named"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "configBackupPath"
+              property: "value"
+              value: "/tmp/bcui-scenarios/r12/node/user_config.yaml.0.4.0.bak"
+
+  # ── Row 16 ─────────────────────────────────────────────────────────────────
+  - title: "Row 16: LB_CONFIG_PATH set"
+    step: true
+    text: |
+      The environment wins over the saved path, every launch, so a switch made
+      in the app (here: a new node) is gone on the next launch.
+    steps:
+      - title: "A config for the environment; the saved path points elsewhere"
+        run: |
+          set -eu; B=/tmp/bcui-scenarios
+          sh $B/mk.sh r16 valid
+          mkdir -p $B/r16/other && cp $B/r16/node/user_config.yaml $B/r16/node/keystore.yaml $B/r16/other/
+          printf '[General]\nuserConfigPath=%s\n' "$B/r16/other/user_config.yaml" > $B/r16/user/BlockchainUI/settings.ini
+      - title: "First launch: the environment's file; make a new node"
+        ui_test:
+          launch: "LB_CONFIG_PATH=/tmp/bcui-scenarios/r16/node/user_config.yaml nix run github:logos-blockchain/logos-blockchain-ui{release} --no-write-lock-file -- --height 1000 --user-dir /tmp/bcui-scenarios/r16/user"
+          qt_mcp: "result-mcp"
+          build_timeout: 3600
+          launch_timeout: 3600
+          tests:
+            - *loaded
+            - &env-file
+              name: "The environment's file, not the saved one"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "settingsUserConfigField"
+              property: "text"
+              value: "/tmp/bcui-scenarios/r16/node/user_config.yaml"
+            - *settings-tab
+            - *start-new-node
+            - *pause-step
+            - *test-net-peer
+            - *advance
+            - name: "The app switches to node-2"
+              action: wait_for
+              texts: ["/tmp/bcui-scenarios/r16/node/node-2/user_config.yaml"]
+              timeout: 30000
+      - title: "On disk: node-2 was saved"
+        run: |
+          set -eu
+          grep -Fqx 'userConfigPath=/tmp/bcui-scenarios/r16/node/node-2/user_config.yaml' /tmp/bcui-scenarios/r16/user/BlockchainUI/settings.ini
+          echo "row 16 on disk: node-2 saved"
+        expect_contains: ["row 16 on disk: node-2 saved"]
+      - title: "Second launch: the environment's file again"
+        ui_test:
+          launch: "LB_CONFIG_PATH=/tmp/bcui-scenarios/r16/node/user_config.yaml nix run github:logos-blockchain/logos-blockchain-ui{release} --no-write-lock-file -- --height 1000 --user-dir /tmp/bcui-scenarios/r16/user"
+          qt_mcp: "result-mcp"
+          build_timeout: 3600
+          launch_timeout: 3600
+          tests:
+            - *loaded
+            - *env-file
 
   # ── Claim account ──────────────────────────────────────────────────────────
   - title: "Claim account C1–C6: what the box shows, what Claim sends"
@@ -1199,12 +2187,13 @@ sections:
       up opens the target editor, starting from the node's default (PoWClaim,
       up to 2 TestToken). Save writes the targets, closes the dialog and
       restarts the node, which reads them when it starts and arms auto-claim by
-      itself once it is online. Mining that was off stays off. pow_status needs
-      an online node, so its answer is handed in; the save and the restart are
-      real.
+      itself once it is online. Mining that was off stays off. The node has no
+      peers, so it stays up through the restart (one with only an unreachable
+      peer shuts itself down after about 20 s). pow_status's answer is handed
+      in; the save and the restart are real.
     steps:
       - title: "A config with auto-claim off, chosen"
-        run: "sh /tmp/bcui-scenarios/mk.sh setup-ac targets-off"
+        run: "sh /tmp/bcui-scenarios/mk.sh setup-ac isolated-off"
       - title: "Start, set up auto-claim, Save & restart"
         ui_test:
           launch: "nix run github:logos-blockchain/logos-blockchain-ui{release} --no-write-lock-file -- --height 1000 --user-dir /tmp/bcui-scenarios/setup-ac/user"
@@ -1436,7 +2425,9 @@ sections:
       while every target is met, and a threshold of 0 is refused. When the
       node has turned auto-claim off that way, switching it on asks to change
       the targets first: the same dialog, starting from the current targets.
-      No node runs; the view is handed the node's answers and the balances.
+      A target row names its account once, beside its address (it used to
+      repeat the short address before the full one). No node runs; the view
+      is handed the node's answers and the balances.
     steps:
       - title: "A valid config, node not started"
         run: "sh /tmp/bcui-scenarios/mk.sh met valid"
@@ -1473,7 +2464,7 @@ sections:
               find_by: "chainOnline"
               find_value: "false"
               property: "accounts"
-              value: [{address: "694dd7952307bb92bad3e431f2cbe486851e5a04034dd0840fe9c1546d18d027", name: "PoWClaim", label: "PoWClaim"}, {address: "06d7db1bbd589f48eab1d133de24e84b61976bfb1ba247c979a9759d7c63cd0d", name: "LeaderFunding", label: "LeaderFunding"}]
+              value: [{address: "694dd7952307bb92bad3e431f2cbe486851e5a04034dd0840fe9c1546d18d027", name: "PoWClaim", label: "PoWClaim · 694dd795…18d027"}, {address: "06d7db1bbd589f48eab1d133de24e84b61976bfb1ba247c979a9759d7c63cd0d", name: "LeaderFunding", label: "LeaderFunding · 06d7db1b…63cd0d"}]
             - name: "PoWClaim holds 2 TestToken, LeaderFunding nothing"
               action: set_property
               find_by: "chainOnline"
@@ -1498,6 +2489,13 @@ sections:
               action: wait_for
               texts: ["Already holds 2\u00a0TestToken: auto-claim won't pay this one."]
               timeout: 10000
+            - &row-name
+              name: "The row names its account once"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "setupPowTargetName"
+              property: "text"
+              value: "PoWClaim"
             - &all-met
               name: "The dialog says auto-claim would turn straight off"
               action: expect_property
@@ -1598,6 +2596,12 @@ sections:
               find_value: "autoClaimHint"
               property: "text"
               value: "Every target has reached the balance it stops at, so the node turned auto-claim off. Switch it on to change the targets."
+            - name: "The target row names the account once"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "claimTargetAccount"
+              property: "text"
+              value: "PoWClaim"
             - *switch-on
             - *pause-short
             - name: "It asks to change the targets first"
@@ -1625,9 +2629,341 @@ sections:
               find_value: "autoClaimSetupTargets"
               property: "targetCount"
               value: 1
+            - *row-name
             - *all-met
             - *save-off
             - *setup-cancel
+
+  - title: "Accounts in alphabetical order"
+    step: true
+    text: |
+      The node lists its accounts in a new order on every start (its wallet
+      keeps them in a hash map), and every account list used to follow it.
+      The app now sorts them by name, the keystore's title, with unnamed keys
+      last by address. Checked through the claim box, before and after a
+      restart.
+    steps:
+      - title: "A valid config, already chosen"
+        run: "sh /tmp/bcui-scenarios/mk.sh sorted valid"
+      - title: "Start, read the order, restart, read it again"
+        ui_test:
+          launch: "nix run github:logos-blockchain/logos-blockchain-ui{release} --no-write-lock-file -- --height 1000 --user-dir /tmp/bcui-scenarios/sorted/user"
+          qt_mcp: "result-mcp"
+          build_timeout: 3600
+          launch_timeout: 3600
+          tests:
+            - *loaded
+            - *mining-tab
+            - *pause-short
+            - *start
+            - *running
+            - *pause-node
+            - *pick-next
+            - &first-blendzk
+              name: "First: BlendZk"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "claimAccountCombo"
+              property: "displayText"
+              value: "BlendZk · f5c8a73d…5baf1a"
+            - *pick-next
+            - name: "Then LeaderFunding"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "claimAccountCombo"
+              property: "displayText"
+              value: "LeaderFunding · 06d7db1b…63cd0d"
+            - *pick-next
+            - name: "Then PoWClaim"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "claimAccountCombo"
+              property: "displayText"
+              value: "PoWClaim · 694dd795…18d027"
+            - name: "Stop"
+              action: click_object
+              find_by: "objectName"
+              find_value: "nodeRunButton"
+            - *stopped
+            - *start
+            - *running
+            - *pause-node
+            - *clear
+            - *pause-short
+            - *pick-next
+            - *first-blendzk
+
+  - title: "Channel Deposit: the picked account's notes"
+    step: true
+    text: |
+      The notes a deposit spends come from the running node, asked for when a
+      source account is picked. A source picked while the node was stopped
+      used to count as loaded without asking, so its notes never came, not
+      even after the node started. Now the request goes out once the node
+      runs. And a reply only counts for the account still picked: one for an
+      account switched away from is dropped. No node runs here, so the view
+      is told the node started, and the request it sends fails visibly.
+    steps:
+      - title: "A valid config, already chosen"
+        run: "sh /tmp/bcui-scenarios/mk.sh deposit valid"
+      - title: "Pick a source with the node stopped, then start it"
+        ui_test:
+          launch: "nix run github:logos-blockchain/logos-blockchain-ui{release} --no-write-lock-file -- --height 1000 --user-dir /tmp/bcui-scenarios/deposit/user"
+          qt_mcp: "result-mcp"
+          build_timeout: 3600
+          launch_timeout: 3600
+          tests:
+            - *loaded
+            - *pause-short
+            - name: "Two accounts"
+              action: set_property
+              find_by: "objectName"
+              find_value: "depositSourcePicker"
+              property: "model"
+              value: [{label: "Alpha", address: "aa01"}, {label: "Beta", address: "bb02"}]
+            - *pause-short
+            - name: "Pick Alpha, as arrow-down does"
+              action: call_method
+              find_by: "objectName"
+              find_value: "depositSourcePicker"
+              method: "incrementCurrentIndex"
+            - *pause-short
+            - name: "The node is stopped, so nothing was asked"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "depositNoteSelector"
+              property: "errorText"
+              value: ""
+            - name: "The node starts"
+              action: set_property
+              find_by: "objectName"
+              find_value: "channelDepositView"
+              property: "nodeRunning"
+              value: true
+            - name: "(the request goes out)"
+              action: sleep
+              ms: 3000
+            - name: "Alpha's notes were asked for (no node answers, so it fails)"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "depositNoteSelector"
+              property: "errorText"
+              value: "Error: The node is not running."
+            - name: "A late reply for Beta"
+              action: call_method
+              find_by: "objectName"
+              find_value: "channelDepositView"
+              method: "setNotes"
+              args: ["bb02", "{\"notes\": [{\"noteId\": \"n1\", \"value\": \"1000\"}], \"tip\": \"\"}"]
+            - *pause-short
+            - name: "is not shown for Alpha"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "depositNoteSelector"
+              property: "noteCount"
+              value: 0
+            - name: "Alpha's own reply"
+              action: call_method
+              find_by: "objectName"
+              find_value: "channelDepositView"
+              method: "setNotes"
+              args: ["aa01", "{\"notes\": [{\"noteId\": \"n1\", \"value\": \"1000\"}], \"tip\": \"\"}"]
+            - *pause-short
+            - name: "is"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "depositNoteSelector"
+              property: "noteCount"
+              value: 1
+
+  - title: "Transfer: the From account's balance is live"
+    step: true
+    text: |
+      "Available" and the check that blocks an amount over it used to read the
+      account list's copy of each balance, taken when the list was published
+      (before balances are fetched) and never refreshed. They now read the
+      live balances, so they follow a balance as it changes; an unknown
+      balance blocks nothing. No node runs: the view is handed the account
+      list and the balances.
+    steps:
+      - title: "A valid config, already chosen"
+        run: "sh /tmp/bcui-scenarios/mk.sh transfer valid"
+      - title: "Pick From, change its balance, watch Available"
+        ui_test:
+          launch: "nix run github:logos-blockchain/logos-blockchain-ui{release} --no-write-lock-file -- --height 1000 --user-dir /tmp/bcui-scenarios/transfer/user"
+          qt_mcp: "result-mcp"
+          build_timeout: 3600
+          launch_timeout: 3600
+          tests:
+            - *loaded
+            - *pause-short
+            - name: "One account, whose list copy says 1 lepta"
+              action: set_property
+              find_by: "objectName"
+              find_value: "transferView"
+              property: "accountRows"
+              value: [{label: "Alpha", address: "aa01", balance: "1"}]
+            - name: "while its live balance is 2 TestToken"
+              action: set_property
+              find_by: "objectName"
+              find_value: "transferView"
+              property: "accountBalances"
+              value: {"aa01": "2000000000"}
+            - *pause-short
+            - name: "Pick Alpha, as arrow-down does"
+              action: call_method
+              find_by: "objectName"
+              find_value: "transferFromCombo"
+              method: "incrementCurrentIndex"
+            - *pause-short
+            - name: "Available is the live balance"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "transferAvailable"
+              property: "text"
+              value: "Available: 2\u00a0TestToken"
+            - name: "Send 3"
+              action: set_text
+              find_by: "objectName"
+              find_value: "transferAmountField"
+              value: "3"
+            - *pause-short
+            - name: "More than it holds"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "transferView"
+              property: "overBalance"
+              value: true
+            - name: "The balance grows to 5 TestToken"
+              action: set_property
+              find_by: "objectName"
+              find_value: "transferView"
+              property: "accountBalances"
+              value: {"aa01": "5000000000"}
+            - *pause-short
+            - name: "Available follows"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "transferAvailable"
+              property: "text"
+              value: "Available: 5\u00a0TestToken"
+            - name: "and 3 is fine now"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "transferView"
+              property: "overBalance"
+              value: false
+            - name: "No balance known for it"
+              action: set_property
+              find_by: "objectName"
+              find_value: "transferView"
+              property: "accountBalances"
+              value: {}
+            - *pause-short
+            - name: "blocks nothing"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "transferView"
+              property: "overBalance"
+              value: false
+
+  - title: "Accounts that hold nothing read 0"
+    step: true
+    text: |
+      For an account of its own with no notes, the node answers "Unknown
+      wallet address." That is every new account, and an account whose last
+      note was just spent. The app took it for a failed read: a new account
+      showed no balance, an emptied one kept its old balance, and Channel
+      Deposit showed the answer as an error. Once the node is online it is
+      an empty account: balance 0, no notes. (Before that, the same answer
+      can come for an account whose funds are in blocks the node has not
+      applied yet, so it is still not read as 0.) This node has no peers, so
+      its accounts hold nothing; it is online 10 s after a start, and
+      balances are read again every 30 s while it is.
+    steps:
+      - title: "An isolated node's config, already chosen"
+        run: "sh /tmp/bcui-scenarios/mk.sh empty isolated"
+      - title: "Start, pick an account for Transfer and for Channel Deposit"
+        ui_test:
+          launch: "nix run github:logos-blockchain/logos-blockchain-ui{release} --no-write-lock-file -- --height 1000 --user-dir /tmp/bcui-scenarios/empty/user"
+          qt_mcp: "result-mcp"
+          build_timeout: 3600
+          launch_timeout: 3600
+          tests:
+            - *loaded
+            - *start
+            - *running
+            - *pause-node
+            - name: "Transfer: pick From, as arrow-down does"
+              action: call_method
+              find_by: "objectName"
+              find_value: "transferFromCombo"
+              method: "incrementCurrentIndex"
+            - name: "Available: 0, once the node is online"
+              action: wait_for
+              texts: ["Available: 0\u00a0TestToken"]
+              timeout: 90000
+            - name: "Channel Deposit: pick a source"
+              action: call_method
+              find_by: "objectName"
+              find_value: "depositSourcePicker"
+              method: "incrementCurrentIndex"
+            - *pause-short
+            - name: "A source is picked"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "depositNoteSelector"
+              property: "addressChosen"
+              value: true
+            - name: "(its notes are asked for)"
+              action: sleep
+              ms: 3000
+            - name: "The answer came"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "depositNoteSelector"
+              property: "loading"
+              value: false
+            - name: "and it is no notes, not an error"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "depositNoteSelector"
+              property: "errorText"
+              value: ""
+
+  - title: "A node that can't reach its peers stops by itself, and the app says so"
+    step: true
+    text: |
+      With every bootstrap peer unreachable, the node gives up catching up
+      and shuts itself down about 20 s after starting ("Initial Block
+      Download failed: AllPeersFailed. Initiating graceful shutdown"). The
+      module keeps answering, with errors, so the app used to go on showing
+      it as running. Now a failed status check reads the node's log: its own
+      shutdown line, from this run, means it stopped. The app stops its side
+      too, says why, and offers Start again.
+    steps:
+      - title: "A valid config, whose one peer is unreachable"
+        run: "sh /tmp/bcui-scenarios/mk.sh selfstop valid"
+      - title: "Start, and wait for the node to give up"
+        ui_test:
+          launch: "nix run github:logos-blockchain/logos-blockchain-ui{release} --no-write-lock-file -- --height 1000 --user-dir /tmp/bcui-scenarios/selfstop/user"
+          qt_mcp: "result-mcp"
+          build_timeout: 3600
+          launch_timeout: 3600
+          tests:
+            - *loaded
+            - *start
+            - *running
+            - name: "The app says it stopped, and why"
+              action: wait_for
+              texts: ["The node stopped by itself. Can't reach the configured peers. Check your internet connection; if it keeps happening, the peers in the config may be out of date."]
+              timeout: 90000
+            - name: "Start is offered"
+              action: expect_property
+              find_by: "objectName"
+              find_value: "nodeRunButton"
+              property: "text"
+              value: "Start Node"
 
   - title: "Account pickers: Transfer, Channel Deposit, the Fund step"
     step: true
@@ -2023,9 +3359,11 @@ sections:
 
   - title: "Not covered here"
     text: |
-      - **Config states this release still mishandles** (a missing keystore,
-        unreadable or newer configs, a forgotten config, Settings' database
-        reset): their rows join with their fixes.
+      - **States still mishandled**: a config the app forgot although it is in
+        its data folder (#114), and where Start fresh and Start a new node put
+        the new node (#115). Their rows join with their fixes.
+      - **Quick start** (rows 1, 14 and 14b): it always dials the module's real
+        bootstrap peers, and this suite stays off the network.
       - **A real claim**: paying out needs an online node with mined tickets;
         the claim box is checked with pow_status's answers handed in directly.
       - **The Mining tab with an online node**, where targets show up through

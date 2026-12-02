@@ -50,11 +50,14 @@ const QString BlockchainBackend::MODULES_STATE_MODULE_NAME =
 // complete.
 struct ConfigVerdict {
     QString message;
-    // Written for an older release, as opposed to not a config at all.
-    bool stale = false;
+    BlockchainBackend::ConfigState state = BlockchainBackend::ConfigUnreadable;
+    // The keystore path for ConfigKeystoreMissing; this node's version for
+    // ConfigNewer.
+    QString path;
 };
 
 static ConfigVerdict classifyConfigError(const QString& message);
+static QString toLocalPath(const QString& pathInput);
 
 void BlockchainBackend::setError(const QString& message)
 {
@@ -66,7 +69,18 @@ void BlockchainBackend::setError(const QString& message)
     const ConfigVerdict verdict = classifyConfigError(message);
     if (!verdict.message.isEmpty()) {
         qWarning().noquote() << "BlockchainBackend: -> config rejected:" << verdict.message;
-        setConfigState(verdict.stale ? ConfigStale : ConfigUnreadable);
+        setConfigState(verdict.state);
+        setExpectedKeystorePath(verdict.state == ConfigKeystoreMissing ? verdict.path : QString());
+        // A newer node upgrading this file kept the original as
+        // <config>.<version it upgraded from>.bak: a config this one can run.
+        QString backup;
+        if (verdict.state == ConfigNewer && !verdict.path.isEmpty()) {
+            const QString local = toLocalPath(userConfig().trimmed());
+            backup = QStringLiteral("%1.%2.bak").arg(local, verdict.path);
+            if (!QFileInfo::exists(backup))
+                backup.clear();
+        }
+        setPreUpgradeBackupPath(backup);
         setLastErrorMessage(verdict.message);
         setNodeRecovering(false);
         setStatus(Error);
@@ -372,7 +386,8 @@ const BlockchainBackend::Rule kRules[] = {
     {"Unrecognized fields",    QT_TR_NOOP("Config couldn't be parsed. Regenerate it."),   false, P::RootCause},
 
     // A roll-up: it says every peer failed, not why. Beaten by any root cause.
-    {"AllPeersFailed",         QT_TR_NOOP("Can't reach the configured peers."),           false, P::Summary},
+    {"AllPeersFailed",         QT_TR_NOOP("Can't reach the configured peers. Check your internet connection; if it keeps happening, the peers in the config may be out of date."),
+                                                                                          false, P::Summary},
 
     {"crashed (signal",        QT_TR_NOOP("Node crashed. Reset chain state to recover."), false, P::Consequence},
     {"panicked",               QT_TR_NOOP("Node crashed. Reset chain state to recover."), false, P::Consequence},
@@ -430,31 +445,48 @@ static ConfigVerdict classifyConfigError(const QString& message)
 
     const QString detail = message.mid(at + kParseFailed.size()).trimmed();
 
+    // Without its keystore every key-derived field is missing, so the node's
+    // first complaint is some field; its note says why.
+    static const QRegularExpression noKeystore(QStringLiteral("\\(no keystore at (.+)\\)\\s*$"));
+    if (const QRegularExpressionMatch m = noKeystore.match(detail); m.hasMatch()) {
+        return {QObject::tr("The keystore for this config is missing: %1").arg(m.captured(1)),
+                BlockchainBackend::ConfigKeystoreMissing, m.captured(1)};
+    }
+
+    static const QRegularExpression newer(
+        QStringLiteral("written by a newer node, ([^;]+); this one is (\\S+)"));
+    if (const QRegularExpressionMatch m = newer.match(detail); m.hasMatch()) {
+        return {QObject::tr("This config was written by node %1; this app runs node %2.")
+                    .arg(m.captured(1), m.captured(2)),
+                BlockchainBackend::ConfigNewer, m.captured(2)};
+    }
+
     if (detail.startsWith(QLatin1String("Unrecognized fields"))) {
         const QStringList fields = unknownConfigFields(detail);
         if (fields.isEmpty()) {
             return {QObject::tr("This config was written for an older version and has settings "
                                 "this one no longer recognises."),
-                    true};
+                    BlockchainBackend::ConfigStale};
         }
         return {QObject::tr("This config was written for an older version. These settings no "
                             "longer exist: %1").arg(fields.join(QStringLiteral(", "))),
-                true};
+                BlockchainBackend::ConfigStale};
     }
 
     if (detail.startsWith(QLatin1String("missing field"))) {
         return {QObject::tr("This config is missing a setting this version requires: %1")
                     .arg(detail),
-                true};
+                BlockchainBackend::ConfigStale};
     }
     if (detail.startsWith(QLatin1String("invalid type"))) {
         return {QObject::tr("A setting in this config has the wrong type for this version: %1")
                     .arg(detail),
-                true};
+                BlockchainBackend::ConfigStale};
     }
 
     // Not a version mismatch: hand-edited, truncated, or a stale !include.
-    return {QObject::tr("This config file could not be read: %1").arg(detail), false};
+    return {QObject::tr("This config file could not be read: %1").arg(detail),
+            BlockchainBackend::ConfigUnreadable};
 }
 
 // The module routes logs to "<persistence>/logs" while the config goes to
@@ -665,16 +697,16 @@ void BlockchainBackend::applyOnlineReading(bool modeOnline)
 
 // Tail the node's newest log and map a known signature to a cause. Null when
 // nothing recognisable is found (the caller then keeps the original message).
-const BlockchainBackend::Rule* BlockchainBackend::scanNodeLog() const
+QStringList BlockchainBackend::nodeLogTailLines() const
 {
     QFile f(newestNodeLogPath());
     if (f.fileName().isEmpty() || !f.open(QIODevice::ReadOnly))
-        return nullptr;
+        return {};
 
     const qint64 size = f.size();
     const qint64 tail = qMin<qint64>(size, kLogTailBytes);
     if (!f.seek(size - tail))
-        return nullptr;
+        return {};
     QByteArray buf = f.readAll();
 
     // A mid-file seek can land inside a multi-byte sequence; drop the partial
@@ -682,12 +714,46 @@ const BlockchainBackend::Rule* BlockchainBackend::scanNodeLog() const
     if (tail < size)
         buf = buf.mid(buf.indexOf('\n') + 1);
 
+    // The node colours its log file, and a level token such as ERROR then has
+    // escape codes where isFailureLine looks for a space.
+    static const QRegularExpression colour(QStringLiteral("\x1b\\[[0-9;]*m"));
+    return QString::fromUtf8(buf).remove(colour).split(QLatin1Char('\n'));
+}
+
+// The node gives up by itself when it can't catch up ("Initial Block Download
+// failed: ... Initiating graceful shutdown") while the module keeps answering,
+// with errors, so nothing else notices. Only a line from this run counts: the
+// log file is appended across runs.
+bool BlockchainBackend::nodeShutDownItself() const
+{
+    static const QRegularExpression stamp(QStringLiteral(
+        "(\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d)(?:\\.(\\d{1,3})\\d*)?Z"));
+    const QStringList lines = nodeLogTailLines();
+    for (int i = lines.size() - 1; i >= 0; --i) {
+        if (!lines.at(i).contains(QLatin1String("Initiating graceful shutdown")))
+            continue;
+        const QRegularExpressionMatch m = stamp.match(lines.at(i));
+        const QDateTime at = m.hasMatch()
+            ? QDateTime::fromString(
+                  QStringLiteral("%1.%2Z").arg(m.captured(1), m.captured(2).leftJustified(3, '0')),
+                  Qt::ISODateWithMs)
+            : QDateTime();
+        return at.isValid() && m_runStartedAt.isValid() && at >= m_runStartedAt;
+    }
+    return false;
+}
+
+const BlockchainBackend::Rule* BlockchainBackend::scanNodeLog() const
+{
+    const QStringList lines = nodeLogTailLines();
+    if (lines.isEmpty())
+        return nullptr;
+
     // Once something matches, keep looking back this far for a more specific
     // verdict — the reason a node died is logged just before the crash. Bounded
     // so a stale cause from an earlier run in the same tail can't win.
     constexpr int kLookbackLines = 300;
 
-    const QStringList lines = QString::fromUtf8(buf).split(QLatin1Char('\n'));
     const Rule* best = nullptr;
     int bestLine = -1;
 
@@ -1043,6 +1109,12 @@ BlockchainBackend::BlockchainBackend(LogosAPI* logosAPI, QObject* parent)
         }
     });
 
+    // The database appears on a node's first run, and a start or stop is when
+    // it can have changed.
+    connect(this, &BlockchainBackendSimpleSource::statusChanged, this, [this]() {
+        setNodeDataDir(nodeDatabaseDir());
+    });
+
     // A node that isn't running has no blend role. Acquiring one is driven from
     // getCryptarchiaInfo, which is where the readiness edge is visible.
     connect(this, &BlockchainBackendSimpleSource::statusChanged, this, [this]() {
@@ -1064,6 +1136,7 @@ BlockchainBackend::BlockchainBackend(LogosAPI* logosAPI, QObject* parent)
             setNodeCpuPercent(-1.0);
             setNodeMemoryMb(-1.0);
             m_cpuSampledOnce = false;
+            m_chainOnline = false;
             m_powServiceUp = false;
             m_powIsMining = false;
             m_powAutoClaimArmed = false;
@@ -1377,7 +1450,7 @@ void BlockchainBackend::resolveNodePid()
 //
 // Unlike CPU and memory this is NOT covered by liblogos-co#219: nothing in the
 // stack measures disk, so this stays after that lands.
-QString BlockchainBackend::nodeDataDir() const
+QString BlockchainBackend::nodeFolder() const
 {
     const QString cfg = userConfig();
     if (cfg.trimmed().isEmpty())
@@ -1404,25 +1477,50 @@ QString BlockchainBackend::nodeDataDir() const
 // answer "how much is this node keeping" rather than to reconcile with df.
 // Where the chain database really is, resolved rather than assumed.
 //
-// Basecamp's generate_user_config writes storage_path ABSOLUTE, which discards
-// the node's own state.base_folder / storage.folder_name composition, so the db
-// lands at <base>/db. Standalone and the CLI omit that routing and keep the
-// defaults, which compose to <base>/state/db. Same app, two layouts — so this
-// looks for the one that exists instead of naming a path the user may not have.
+// An absolute storage_path (Basecamp's generated configs, and every node the
+// app creates) discards the node's own state.base_folder / storage.folder_name
+// composition, so the db sits beside state/; the defaults put it inside. The
+// folder's name carries the node's state version (db, db-v2, ...), and other
+// releases' folders are left behind, older or newer, so this takes the db* in
+// either place that was written to last: the one this node uses.
 //
-// Empty when neither is there: the node has not run yet, and there is nothing
-// to delete.
+// The config's own folder first. Its parent only when that folder is not one
+// of the app's node-N folders: those are self-contained, and a new one that
+// has not run yet would otherwise get the first node's database to delete.
+//
+// Empty when none is there: the node has not run yet, and there is nothing to
+// delete.
 QString BlockchainBackend::nodeDatabaseDir() const
 {
-    const QString base = nodeDataDir();
-    if (base.isEmpty())
+    const QString cfg = userConfig().trimmed();
+    if (cfg.isEmpty())
         return {};
-    const QDir dir(base);
-    for (const QString& candidate : {QStringLiteral("db"), QStringLiteral("state/db")}) {
-        if (dir.exists(candidate))
-            return QDir::toNativeSeparators(dir.filePath(candidate));
-    }
-    return {};
+    const QString local = toLocalPath(cfg);
+    const QDir configDir = QFileInfo(local.isEmpty() ? cfg : local).absoluteDir();
+
+    static const QRegularExpression dbName(QStringLiteral("^db(?:-v\\d+)?$"));
+    const auto newestIn = [](const QDir& base) {
+        QString best;
+        QDateTime bestWritten;
+        for (const QDir& dir : {base, QDir(base.filePath(QStringLiteral("state")))}) {
+            for (const QFileInfo& db : dir.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+                if (!dbName.match(db.fileName()).hasMatch())
+                    continue;
+                if (best.isEmpty() || db.lastModified() > bestWritten) {
+                    bestWritten = db.lastModified();
+                    best = db.absoluteFilePath();
+                }
+            }
+        }
+        return best;
+    };
+
+    QString found = newestIn(configDir);
+    static const QRegularExpression numbered(QStringLiteral("^node-\\d+$"));
+    QDir parent = configDir;
+    if (found.isEmpty() && !numbered.match(configDir.dirName()).hasMatch() && parent.cdUp())
+        found = newestIn(parent);
+    return found.isEmpty() ? QString() : QDir::toNativeSeparators(found);
 }
 
 // The keystore, under the default name the CLI uses (keys.rs: default_value =
@@ -1448,7 +1546,7 @@ QString BlockchainBackend::nodeKeystorePath() const
             return besideConfig;
     }
 
-    return keystoreIn(nodeDataDir());
+    return keystoreIn(nodeFolder());
 }
 
 // Bootstrap peers, from this module's own metadata.json.
@@ -1639,7 +1737,7 @@ void BlockchainBackend::refreshDiskUsage()
     if (m_diskSampled.isValid() && m_diskSampled.elapsed() < kDiskSampleIntervalMs)
         return;
 
-    const QString base = nodeDataDir();
+    const QString base = nodeFolder();
     if (base.isEmpty()) {
         setNodeDiskUsedMb(-1.0);
         setNodeDiskFreeMb(-1.0);
@@ -2587,6 +2685,7 @@ QVariantMap BlockchainBackend::getCryptarchiaInfo()
             // the poll is its own — but the clock has no reason to make a round trip
             // for a verdict already in hand here.
             applyOnlineReading(modeOnline);
+            m_chainOnline = modeOnline;
             m_powServiceUp = m_powServiceUp || modeOnline;
             // Before the seed, which is the guess this answer replaces.
             pollPowStatus();
@@ -2629,6 +2728,19 @@ QVariantMap BlockchainBackend::getCryptarchiaInfo()
                 clearStake();
             }
         }
+    } else if (status() == Running && !m_selfStopTried && nodeShutDownItself()) {
+        // The module still holds the stopped node; stopping it reconciles both.
+        // Once per run: a stop that fails would otherwise be retried, toast and
+        // all, on every poll. A fresh scan: the cached diagnosis can predate the
+        // shutdown.
+        m_selfStopTried = true;
+        const Rule* cause = scanNodeLog();
+        m_selfStopReason = cause && !cause->recovering
+            ? tr("The node stopped by itself. %1").arg(tr(cause->message))
+            : tr("The node stopped by itself. Its log says why.");
+        // The view shows this reply's error over lastErrorMessage.
+        r.error = m_selfStopReason;
+        stopNode();
     } else if (r.error.toString().contains(QStringLiteral("Call failed"), Qt::CaseInsensitive)) {
         const Rule* cause = diagnoseNode();
         if (cause) {
@@ -3210,8 +3322,14 @@ void BlockchainBackend::startBlockchain()
     }
     setNodeModuleReachable(true);
 
-    // Starting now renders lastErrorMessage, so clear the previous run's.
+    // Starting now renders lastErrorMessage, so clear the previous run's. The
+    // config's verdict goes too: the file may have been fixed since.
     setLastErrorMessage(QString());
+    m_runStartedAt = QDateTime::currentDateTimeUtc();
+    m_selfStopTried = false;
+    setConfigState(ConfigUnknown);
+    setExpectedKeystorePath(QString());
+    setPreUpgradeBackupPath(QString());
     setNodeRecovering(false);
     // The streams are resubscribed below, so last run's progress and end-of-
     // stream verdict must not carry over into this one.
@@ -3264,8 +3382,7 @@ void BlockchainBackend::startBlockchain()
                 });
             } else {
                 self->setError(r.error.toString());
-                if (self->configState() == ConfigStale
-                        || self->configState() == ConfigUnreadable) {
+                if (self->configState() != ConfigOk && self->configState() != ConfigUnknown) {
                     self->stopBlockchain();
                 }
             }
@@ -3277,6 +3394,7 @@ void BlockchainBackend::stopBlockchain()
 {
     m_restartPending = false;
     m_resumeMining = false;
+    m_selfStopReason.clear();
     stopNode();
 }
 
@@ -3346,6 +3464,7 @@ void BlockchainBackend::stopNode()
                 // the button comes back for another try.
                 self->m_restartPending = false;
                 self->m_resumeMining = false;
+                self->m_selfStopReason.clear();
                 emit self->stopFailed(r.error.toString());
                 self->setStatus(previous);
             }
@@ -3359,9 +3478,13 @@ void BlockchainBackend::finishStop()
 {
     if (!m_restartPending) {
         setStatus(Stopped);
+        if (!m_selfStopReason.isEmpty())
+            setLastErrorMessage(m_selfStopReason);
+        m_selfStopReason.clear();
         return;
     }
     m_restartPending = false;
+    m_selfStopReason.clear();
     startBlockchain();
 }
 
@@ -3461,12 +3584,23 @@ void BlockchainBackend::fetchBalancesForAccounts(const QStringList& list)
     }
 }
 
+// The node answers NotFound "Unknown wallet address." for a key of its own with
+// no notes at its tip (it drops the entry when the last note is spent), and the
+// module forwards only the text. Online, that is an empty account; before, the
+// key's funds may be in blocks the node has not applied yet.
+static bool isEmptyAccountAnswer(const LogosResult& r)
+{
+    return !r.success && r.error.toString().contains(QStringLiteral("Unknown wallet address"));
+}
+
 QVariantMap BlockchainBackend::getBalance(QString addressHex)
 {
-    const LogosResult lr = m_blockchainClient
+    LogosResult lr = m_blockchainClient
         ? result::toLogosResult(m_blockchainClient->invokeRemoteMethod(
               BLOCKCHAIN_MODULE_NAME, "wallet_get_balance", addressHex))
         : result::err(QStringLiteral("Module not initialized."));
+    if (m_chainOnline && isEmptyAccountAnswer(lr))
+        lr = LogosResult{true, QStringLiteral("0"), QVariant()};
 
     // Only a successful read writes. A failed one says nothing about the
     // balance, and blanking the cached figure would make a busy module look like
@@ -3585,7 +3719,7 @@ QString BlockchainBackend::nextNodeFolder() const
 {
     static const QRegularExpression numbered(QStringLiteral("^node-\\d+$"));
 
-    QString root = nodeDataDir();
+    QString root = nodeFolder();
     if (root.isEmpty()) {
         const QString cfg = toLocalPath(userConfig().trimmed());
         if (cfg.isEmpty())
@@ -3611,9 +3745,17 @@ QVariantMap BlockchainBackend::getNotes(QString walletAddressHex, QString option
     if (!m_blockchainClient)
         return result::toVariantMap(result::err(QStringLiteral("Module not initialized.")));
 
-    return result::toVariantMap(result::toLogosResult(m_blockchainClient->invokeRemoteMethod(
+    const LogosResult r = result::toLogosResult(m_blockchainClient->invokeRemoteMethod(
         BLOCKCHAIN_MODULE_NAME, "wallet_get_notes",
-        walletAddressHex, optionalTipHex)));
+        walletAddressHex, optionalTipHex));
+    if (m_chainOnline && isEmptyAccountAnswer(r)) {
+        const QJsonObject none{{QStringLiteral("tip"), optionalTipHex},
+                               {QStringLiteral("notes"), QJsonArray()}};
+        return result::toVariantMap(LogosResult{
+            true, QString::fromUtf8(QJsonDocument(none).toJson(QJsonDocument::Compact)),
+            QVariant()});
+    }
+    return result::toVariantMap(r);
 }
 
 QVariantMap BlockchainBackend::channelDepositWithNotes(

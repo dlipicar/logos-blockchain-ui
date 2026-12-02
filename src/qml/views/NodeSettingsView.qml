@@ -335,12 +335,14 @@ ColumnLayout {
                 text: qsTr("If the node is stuck or will not start, its database may be at "
                            + "fault. Stop the node, delete the folder below, then start it "
                            + "again — it will re-sync the chain from its peers. Your keys and "
-                           + "config files are untouched.")
+                           + "config files are untouched; PoW tickets mined but not yet "
+                           + "claimed are lost with it.")
                 color: Theme.palette.textSecondary
                 font.pixelSize: Theme.typography.secondaryText
             }
 
             HashRow {
+                objectName: "settingsDatabasePath"
                 Layout.fillHeight: false
                 visible: root.nodeDataDir.length > 0
                 label: qsTr("Database")

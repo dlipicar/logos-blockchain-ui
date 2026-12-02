@@ -16,7 +16,7 @@ import "infoContent.js" as InfoContent
 ColumnLayout {
     id: root
 
-    // Rows { address, roles, roleLabel, label } from the config's wallet keys.
+    // Rows { address, roles, roleLabel, name, label } from the config's wallet keys.
     property var accounts: []
     property var initialTargets: []
     // Lepta by lowercase address without 0x.
@@ -65,7 +65,7 @@ ColumnLayout {
         d.seed()
     }
     onInitialTargetsChanged: if (d.seeded) d.seed()
-    onAccountsChanged: if (d.seeded) d.relabel()
+    onAccountsChanged: if (d.seeded) d.refreshNames()
 
     spacing: Theme.spacing.small
 
@@ -103,10 +103,10 @@ ColumnLayout {
             return k.startsWith("0x") ? k.slice(2) : k
         }
 
-        function labelFor(publicKey) {
+        function nameFor(publicKey) {
             for (var i = 0; i < root.accounts.length; ++i) {
                 if (root.accounts[i] && d.key(root.accounts[i].address) === d.key(publicKey))
-                    return root.accounts[i].label || ""
+                    return root.accounts[i].name || root.accounts[i].roleLabel || ""
             }
             return ""
         }
@@ -120,9 +120,9 @@ ColumnLayout {
             return /^[0-9]+$/.test(balance) && Units.compareLepta(balance, threshold) >= 0
         }
 
-        function relabel() {
+        function refreshNames() {
             for (var i = 0; i < targetsModel.count; ++i)
-                targetsModel.setProperty(i, "label", d.labelFor(targetsModel.get(i).publicKey))
+                targetsModel.setProperty(i, "name", d.nameFor(targetsModel.get(i).publicKey))
         }
 
         function seed() {
@@ -133,7 +133,7 @@ ColumnLayout {
                     continue
                 targetsModel.append({
                     publicKey: t.public_key,
-                    label: d.labelFor(t.public_key),
+                    name: d.nameFor(t.public_key),
                     threshold: String(t.threshold)
                 })
             }
@@ -154,7 +154,7 @@ ColumnLayout {
                 return
             targetsModel.append({
                 publicKey: key,
-                label: accountCombo.currentText,
+                name: d.nameFor(key),
                 threshold: capped ? d.typedThreshold : d.noCapThreshold
             })
             d.pendingAccount = ""
@@ -255,7 +255,7 @@ ColumnLayout {
 
             required property int index
             required property string publicKey
-            required property string label
+            required property string name
             required property string threshold
 
             readonly property string balance: d.balanceOf(targetRow.publicKey)
@@ -274,8 +274,9 @@ ColumnLayout {
                     spacing: Theme.spacing.small
 
                     LogosText {
-                        visible: targetRow.label.length > 0
-                        text: targetRow.label
+                        objectName: root.handlePrefix + "TargetName"
+                        visible: targetRow.name.length > 0
+                        text: targetRow.name
                         color: Theme.palette.textSecondary
                         font.pixelSize: Theme.typography.secondaryText
                     }

@@ -12,6 +12,7 @@ RowLayout {
 
     property var accountsModel: null
     property var accountRows: []
+    property var accountBalances: ({})
     property bool nodeRunning: false
     // Why the node cannot answer, or empty when it can. Passed down rather
     // than re-derived: "start the node" is wrong advice for a node that is
@@ -36,8 +37,10 @@ RowLayout {
     // ---- Results back in ----
     function setTransferHash(hash) { transferView.setTransferHash(hash) }
     function setTransferError(message) { transferView.setTransferError(message) }
-    function setNotes(value) { channelDepositView.setNotes(value) }
-    function setNotesError(message) { channelDepositView.setNotesError(message) }
+    function setNotes(address, value) { channelDepositView.setNotes(address, value) }
+    function setNotesError(address, message) {
+        channelDepositView.setNotesError(address, message)
+    }
     function setSubmitResult(success, value) {
         channelDepositView.setSubmitResult(success, value)
     }
@@ -81,10 +84,12 @@ RowLayout {
 
             TransferView {
                 id: transferView
+                objectName: "transferView"
                 nodeOffSeverity: root.nodeOffSeverity
                 nodeRunning: root.nodeRunning
                 nodeOffReason: root.nodeOffReason
                 accountRows: root.accountRows
+                accountBalances: root.accountBalances
                 onTransferRequested: (fromKeyHex, toKeyHex, amount) =>
                     root.transferRequested(fromKeyHex, toKeyHex, amount)
                 onCopyToClipboard: (text) => root.copyToClipboard(text)
@@ -92,9 +97,11 @@ RowLayout {
 
             ChannelDepositView {
                 id: channelDepositView
+                objectName: "channelDepositView"
                 nodeOffSeverity: root.nodeOffSeverity
                 nodeOffReason: root.nodeOffReason
                 accountRows: root.accountRows
+                accountBalances: root.accountBalances
                 nodeRunning: root.nodeRunning
                 lezChannelId: root.lezChannelId
                 onGetNotesRequested: (addressHex, optionalTipHex) =>

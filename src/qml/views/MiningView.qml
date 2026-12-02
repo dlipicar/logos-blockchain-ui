@@ -126,11 +126,10 @@ ColumnLayout {
                        .arg(root.soonestExpirySlots)
         }
 
-        // The friendly name the claim combo uses for the same address.
-        function accountLabel(address) {
+        function accountName(address) {
             for (var i = 0; i < root.accounts.length; ++i) {
                 if (root.accounts[i].address === address)
-                    return root.accounts[i].label || ""
+                    return root.accounts[i].name || root.accounts[i].roleLabel || ""
             }
             return ""
         }
@@ -445,14 +444,15 @@ ColumnLayout {
 
             required property var modelData
 
-            readonly property string accountLabel: d.accountLabel(targetRow.modelData.address)
+            readonly property string accountName: d.accountName(targetRow.modelData.address)
 
             Layout.fillWidth: true
             spacing: Theme.spacing.small
 
             LogosText {
-                visible: targetRow.accountLabel.length > 0
-                text: targetRow.accountLabel
+                objectName: "claimTargetAccount"
+                visible: targetRow.accountName.length > 0
+                text: targetRow.accountName
                 font.pixelSize: Theme.typography.secondaryText
                 color: Theme.palette.textSecondary
             }
