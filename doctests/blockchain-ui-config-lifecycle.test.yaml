@@ -96,6 +96,12 @@ sections:
           build_timeout: 3600
           launch_timeout: 3600
           tests:
+            # The inspector answers before Basecamp has loaded the view.
+            - name: "The app has loaded"
+              action: wait_for
+              texts: ["Rewards", "Explorer", "Mining"]
+              timeout: 60000
+
             - name: "Reach the Settings tab"
               action: click_object
               find_by: "objectName"
@@ -165,6 +171,12 @@ sections:
           build_timeout: 3600
           launch_timeout: 3600
           tests:
+            # The inspector answers before Basecamp has loaded the view.
+            - name: "The app has loaded"
+              action: wait_for
+              texts: ["Rewards", "Explorer", "Mining"]
+              timeout: 60000
+
             - name: "Reach the Settings tab"
               action: click_object
               find_by: "objectName"
@@ -236,6 +248,12 @@ sections:
           build_timeout: 3600
           launch_timeout: 3600
           tests:
+            # The inspector answers before Basecamp has loaded the view.
+            - name: "The app has loaded"
+              action: wait_for
+              texts: ["Rewards", "Explorer", "Mining"]
+              timeout: 60000
+
             - name: "Reach the Settings tab"
               action: click_object
               find_by: "objectName"
@@ -300,6 +318,12 @@ sections:
           build_timeout: 3600
           launch_timeout: 3600
           tests:
+            # The inspector answers before Basecamp has loaded the view.
+            - name: "The app has loaded"
+              action: wait_for
+              texts: ["Rewards", "Explorer", "Mining"]
+              timeout: 60000
+
             - name: "Reach the Settings tab"
               action: click_object
               find_by: "objectName"
@@ -389,6 +413,12 @@ sections:
           build_timeout: 3600
           launch_timeout: 3600
           tests:
+            # The inspector answers before Basecamp has loaded the view.
+            - name: "The app has loaded"
+              action: wait_for
+              texts: ["Rewards", "Explorer", "Mining"]
+              timeout: 60000
+
             - name: "Reach the Settings tab"
               action: click_object
               find_by: "objectName"

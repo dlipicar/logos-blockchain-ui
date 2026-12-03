@@ -159,7 +159,7 @@ ColumnLayout {
         LogosText {
             text: qsTr("Total: %1").arg(Units.format(root.selectedTotal))
             font.pixelSize: Theme.typography.secondaryText
-            font.bold: true
+            font.weight: Theme.typography.weightBold
         }
     }
 }

@@ -3,11 +3,14 @@ import QtQuick.Layouts
 
 import Logos.Theme
 import Logos.Controls
+import Logos.Layouts
 
 import "../controls"
 
-// Wallet section: Accounts, Transfer and Channel Deposit behind a left menu.
-RowLayout {
+// Wallet section: Accounts, Transfer and Channel Deposit. Beside a list from
+// tablet width up; on a phone the list is the page and a section opens under
+// a "‹ Wallet" row.
+LogosSections {
     id: root
 
     property var accountsModel: null
@@ -45,75 +48,62 @@ RowLayout {
         channelDepositView.setSubmitResult(success, value)
     }
 
-    spacing: Theme.spacing.large
+    // The tab already names the page; the title only labels the phone's back row.
+    title: root.twoPane ? "" : qsTr("Wallet")
+    sections: [
+        { title: qsTr("Accounts") },
+        { title: qsTr("Transfer") },
+        { title: qsTr("Channel Deposit") }
+    ]
 
-    SectionNav {
-        objectName: "walletNav"
-        // Index-for-index with walletStack's children below.
-        sections: [
-            // No needsNode: every section states why it cannot answer
-            // rather than being unreachable, same as the tabs above.
-            { label: qsTr("Accounts"), icon: "" },
-            { label: qsTr("Transfer"), icon: "" },
-            { label: qsTr("Channel Deposit"), icon: "" }
-        ]
-        nodeRunning: root.nodeRunning
-        currentIndex: walletStack.currentIndex
-        onSectionActivated: (index) => walletStack.currentIndex = index
-    }
+    // The section card adds no padding; a page keeps the page margin, as
+    // the design system's own section pages do.
+    StackLayout {
+        id: walletStack
+        anchors.fill: parent
+        anchors.margins: Theme.pageMargin(parent.width)
+        currentIndex: root.currentIndex
 
-    LogosFrame {
-        Layout.fillWidth: true
-        Layout.fillHeight: true
-        padding: Theme.spacing.large
-        backgroundColor: Theme.palette.surfaceRaised
-        borderColor: "transparent"
-        radius: Theme.spacing.radiusLarge
+        AccountsView {
+            id: accountsView
+            nodeOffSeverity: root.nodeOffSeverity
+            nodeOffReason: root.nodeOffReason
+            accountsModel: root.accountsModel
+            onRefreshAccountsRequested: root.refreshAccountsRequested()
+            onCopyToClipboard: (text) => root.copyToClipboard(text)
+        }
 
-        contentItem: StackLayout {
-            id: walletStack
+        TransferView {
+            id: transferView
+            objectName: "transferView"
+            nodeOffSeverity: root.nodeOffSeverity
+            nodeRunning: root.nodeRunning
+            nodeOffReason: root.nodeOffReason
+            accountRows: root.accountRows
+            accountBalances: root.accountBalances
+            onTransferRequested: (fromKeyHex, toKeyHex, amount) =>
+                root.transferRequested(fromKeyHex, toKeyHex, amount)
+            onCopyToClipboard: (text) => root.copyToClipboard(text)
+        }
 
-            AccountsView {
-                id: accountsView
-                nodeOffSeverity: root.nodeOffSeverity
-                nodeOffReason: root.nodeOffReason
-                accountsModel: root.accountsModel
-                onRefreshAccountsRequested: root.refreshAccountsRequested()
-                onCopyToClipboard: (text) => root.copyToClipboard(text)
-            }
-
-            TransferView {
-                id: transferView
-                objectName: "transferView"
-                nodeOffSeverity: root.nodeOffSeverity
-                nodeRunning: root.nodeRunning
-                nodeOffReason: root.nodeOffReason
-                accountRows: root.accountRows
-                accountBalances: root.accountBalances
-                onTransferRequested: (fromKeyHex, toKeyHex, amount) =>
-                    root.transferRequested(fromKeyHex, toKeyHex, amount)
-                onCopyToClipboard: (text) => root.copyToClipboard(text)
-            }
-
-            ChannelDepositView {
-                id: channelDepositView
-                objectName: "channelDepositView"
-                nodeOffSeverity: root.nodeOffSeverity
-                nodeOffReason: root.nodeOffReason
-                accountRows: root.accountRows
-                accountBalances: root.accountBalances
-                nodeRunning: root.nodeRunning
-                lezChannelId: root.lezChannelId
-                onGetNotesRequested: (addressHex, optionalTipHex) =>
-                    root.getNotesRequested(addressHex, optionalTipHex)
-                onSubmitRequested: (channelIdHex, inputNoteIdHexes, metadataBase58,
-                                    changePublicKeyHex, fundingPublicKeyHexes,
-                                    maxTxFee, optionalTipHex) =>
-                    root.submitRequested(channelIdHex, inputNoteIdHexes, metadataBase58,
-                                         changePublicKeyHex, fundingPublicKeyHexes,
-                                         maxTxFee, optionalTipHex)
-                onCopyToClipboard: (text) => root.copyToClipboard(text)
-            }
+        ChannelDepositView {
+            id: channelDepositView
+            objectName: "channelDepositView"
+            nodeOffSeverity: root.nodeOffSeverity
+            nodeOffReason: root.nodeOffReason
+            accountRows: root.accountRows
+            accountBalances: root.accountBalances
+            nodeRunning: root.nodeRunning
+            lezChannelId: root.lezChannelId
+            onGetNotesRequested: (addressHex, optionalTipHex) =>
+                root.getNotesRequested(addressHex, optionalTipHex)
+            onSubmitRequested: (channelIdHex, inputNoteIdHexes, metadataBase58,
+                                changePublicKeyHex, fundingPublicKeyHexes,
+                                maxTxFee, optionalTipHex) =>
+                root.submitRequested(channelIdHex, inputNoteIdHexes, metadataBase58,
+                                     changePublicKeyHex, fundingPublicKeyHexes,
+                                     maxTxFee, optionalTipHex)
+            onCopyToClipboard: (text) => root.copyToClipboard(text)
         }
     }
 }

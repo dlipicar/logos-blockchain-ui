@@ -41,7 +41,10 @@ Control {
     property QtObject d: QtObject {
         id: d
 
-        readonly property int timestampWidth: 180
+        // Below this the table drops Consensus and TXs (the expanded row
+        // still shows them) and narrows Timestamp, so Slot keeps its room.
+        readonly property bool narrow: root.width < 560
+        readonly property int timestampWidth: narrow ? 120 : 180
         readonly property int consensusWidth: 200
         readonly property int txsWidth: 180
         readonly property int chevronWidth: 42
@@ -56,7 +59,7 @@ Control {
 
     LogosFrame {
         anchors.fill: parent
-        padding: Theme.spacing.large
+        padding: d.narrow ? Theme.spacing.medium : Theme.spacing.large
         backgroundColor: Theme.palette.surfaceRaised
         borderColor: "transparent"
         radius: Theme.spacing.radiusLarge
@@ -88,12 +91,14 @@ Control {
                     TableHeaderCell {
                         Layout.preferredWidth: d.consensusWidth
                         Layout.fillWidth: false
+                        visible: !d.narrow
                         leftInset: d.cellPadding
                         text: qsTr("Consensus")
                     }
                     TableHeaderCell {
                         Layout.preferredWidth: d.txsWidth
                         Layout.fillWidth: false
+                        visible: !d.narrow
                         leftInset: d.cellPadding
                         text: qsTr("TXs")
                         sortable: false
@@ -118,6 +123,7 @@ Control {
                     timestampWidth: d.timestampWidth
                     consensusWidth: d.consensusWidth
                     txsWidth: d.txsWidth
+                    showSummaryExtras: !d.narrow
                     chevronWidth: d.chevronWidth
                     rowPadding: d.cellPadding
                     onCopyToClipboard: (text) => root.copyToClipboard(text)
@@ -128,6 +134,9 @@ Control {
                     // model's own count property — use it for the empty state.
                     visible: root.matchCount === 0
                     anchors.centerIn: parent
+                    width: parent.width - 2 * Theme.spacing.medium
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap
                     text: root.filterSlot.length > 0 && blocksListView.count > 0
                           ? qsTr("Slot %1 isn't in this session's blocks.").arg(root.filterSlot)
                           : root.emptyText

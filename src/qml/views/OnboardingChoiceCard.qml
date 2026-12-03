@@ -39,26 +39,31 @@ LogosFrame {
 
             ColumnLayout {
                 Layout.fillWidth: true
-                spacing: 4
+                spacing: Theme.spacing.tiny
 
-                RowLayout {
+                // The badge goes under the title when there is no room beside it.
+                Flow {
+                    id: titleFlow
                     Layout.fillWidth: true
                     spacing: Theme.spacing.small
 
                     LogosText {
+                        width: Math.min(implicitWidth, titleFlow.width)
+                        height: Math.max(implicitHeight, badge.visible ? badge.height : 0)
+                        verticalAlignment: Text.AlignVCenter
                         text: root.title
                         color: Theme.palette.text
                         font.pixelSize: Theme.typography.primaryText
                         font.weight: Theme.typography.weightBold
+                        wrapMode: Text.Wrap
                     }
 
                     LogosBadge {
+                        id: badge
                         visible: root.badge.length > 0
                         text: root.badge
                         color: Theme.palette.success
                     }
-
-                    Item { Layout.fillWidth: true }
                 }
 
                 LogosText {

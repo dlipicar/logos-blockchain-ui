@@ -6,6 +6,7 @@ import QtQuick.Layouts
 
 import Logos.Theme
 import Logos.Controls
+import Logos.Layouts
 
 import "../controls"
 import "../Units.js" as Units
@@ -179,40 +180,51 @@ ColumnLayout {
     }
 
     // ---- Header ----
-    RowLayout {
+    // The line beside the title goes under it when there is no room;
+    // the info button stays on the first line.
+    LogosItemLayout {
         Layout.fillWidth: true
-        spacing: Theme.spacing.medium
 
-        LogosText {
-            text: qsTr("Tickets")
-            font.pixelSize: Theme.typography.subtitleText
-            font.weight: Theme.typography.weightMedium
+        Flow {
+            id: headerFlow
+            spacing: Theme.spacing.medium
+
+            LogosText {
+                id: headerTitle
+                text: qsTr("Tickets")
+                font.pixelSize: Theme.typography.subtitleText
+                font.weight: Theme.typography.weightMedium
+            }
+
+            LogosText {
+                width: Math.min(implicitWidth, headerFlow.width)
+                height: Math.max(implicitHeight, headerTitle.height)
+                verticalAlignment: Text.AlignVCenter
+                text: qsTr("Mining searches for tickets; unclaimed tickets expire.")
+                color: Theme.palette.textTertiary
+                font.pixelSize: Theme.typography.secondaryText
+                wrapMode: Text.Wrap
+            }
         }
 
-        LogosText {
-            text: qsTr("Mining searches for tickets; unclaimed tickets expire.")
-            color: Theme.palette.textTertiary
-            font.pixelSize: Theme.typography.secondaryText
-        }
-
-        Item { Layout.fillWidth: true }
-
-        LogosInfoButton {
-            Layout.alignment: Qt.AlignVCenter
+        trailing: LogosInfoButton {
             title: qsTr("Mining")
             dialogContentItem: InfoSections { info: InfoContent.miningOverview }
         }
     }
 
     // ---- Counters ----
-    RowLayout {
+    // As many across as fit; one under another on a phone.
+    LogosCardGrid {
         Layout.fillWidth: true
         Layout.topMargin: Theme.spacing.small
         spacing: Theme.spacing.medium
+        maximumColumns: 3
+        maximumWidth: Number.POSITIVE_INFINITY
+        // Room for the longest label beside a touch-size info button.
+        minimumCellWidth: 230
 
         LogosStatCard {
-            Layout.fillWidth: true
-            Layout.preferredWidth: 1
             objectName: "claimableTicketsCard"
             label: qsTr("Ready to claim")
             value: root.claimableLoaded ? String(root.claimableTickets) : "—"
@@ -227,8 +239,6 @@ ColumnLayout {
         }
 
         LogosStatCard {
-            Layout.fillWidth: true
-            Layout.preferredWidth: 1
             objectName: "awaitingPayoutCard"
             label: qsTr("Awaiting payout")
             value: String(root.submittedCount + root.pendingCount)
@@ -243,8 +253,6 @@ ColumnLayout {
         }
 
         LogosStatCard {
-            Layout.fillWidth: true
-            Layout.preferredWidth: 1
             objectName: "miningRewardsCard"
             label: qsTr("Mining Rewards (%1)").arg(Units.SYMBOL)
             value: root.powRewardsLepta.length > 0
@@ -296,26 +304,32 @@ ColumnLayout {
     }
 
     // ---- Auto-claim ----
-    RowLayout {
+    // The interval moves under the title when there is no room; the switch
+    // stays on the first line.
+    LogosItemLayout {
         Layout.fillWidth: true
         Layout.topMargin: Theme.spacing.small
         spacing: Theme.spacing.small
 
-        LogosText {
-            text: qsTr("Auto-claim")
-            font.pixelSize: Theme.typography.subtitleText
-            font.weight: Theme.typography.weightMedium
+        RowLayout {
+            spacing: Theme.spacing.small
+
+            LogosText {
+                text: qsTr("Auto-claim")
+                font.pixelSize: Theme.typography.subtitleText
+                font.weight: Theme.typography.weightMedium
+            }
+
+            LogosInfoButton {
+                Layout.alignment: Qt.AlignVCenter
+                title: qsTr("Auto-claim")
+                dialogContentItem: InfoSections { info: InfoContent.autoClaim }
+            }
+
+            Item { Layout.fillWidth: true }
         }
 
-        LogosInfoButton {
-            Layout.alignment: Qt.AlignVCenter
-            title: qsTr("Auto-claim")
-            dialogContentItem: InfoSections { info: InfoContent.autoClaim }
-        }
-
-        Item { Layout.fillWidth: true }
-
-        LogosText {
+        meta: LogosText {
             visible: root.autoClaimTick > 0
             text: root.autoClaimTickUnit === "slots"
                   ? qsTr("every %n slot(s)", "", root.autoClaimTick)
@@ -326,7 +340,7 @@ ColumnLayout {
 
         // Switched on with no target, or with every target already reached, it
         // would do nothing or turn straight back off, so it asks for targets.
-        LogosSwitch {
+        trailing: LogosSwitch {
             id: autoClaimSwitch
             objectName: "autoClaimSwitch"
             checked: root.autoClaimArmed
@@ -381,12 +395,12 @@ ColumnLayout {
         parent: hostOverlay
         anchors.centerIn: parent
         modal: true
-        width: hostOverlay ? Math.min(480, hostOverlay.width - 2 * Theme.spacing.xxlarge) : 480
+        preferredWidth: 480
 
         title: needsTargetsDialog.everyTargetReached ? qsTr("Change the targets first")
                                            : qsTr("Set up auto-claim first")
 
-        contentItem: ColumnLayout {
+        body: ColumnLayout {
             LogosText {
                 Layout.fillWidth: true
                 text: needsTargetsDialog.everyTargetReached
@@ -601,6 +615,12 @@ ColumnLayout {
                 : qsTr("No claims recorded yet. Rewards appear here once a claim settles.")
         color: Theme.palette.textSecondary
         font.pixelSize: Theme.typography.secondaryText
+    }
+
+    // Takes the height the list would, so the page stays at the top.
+    Item {
+        Layout.fillHeight: true
+        visible: !claimsList.visible
     }
 
     ListView {

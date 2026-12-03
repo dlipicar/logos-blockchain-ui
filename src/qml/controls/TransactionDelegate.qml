@@ -78,7 +78,7 @@ ColumnLayout {
             text: txRoot.txId !== "" ? txRoot.txId : qsTr("Transaction %1").arg(txRoot.idx + 1)
             elide: Text.ElideMiddle
             font.pixelSize: Theme.typography.secondaryText
-            font.bold: true
+            font.weight: Theme.typography.weightBold
             font.family: txRoot.txId !== "" ? Theme.typography.mono : Theme.typography.publicSans
             TapHandler { onTapped: txRoot.open = !txRoot.open }
         }
@@ -134,7 +134,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 text: txRoot.opName(opView.op ? opView.op.opcode : -1)
                 font.pixelSize: Theme.typography.secondaryText
-                font.bold: true
+                font.weight: Theme.typography.weightBold
             }
             LogosCopyButton {
                 value: txRoot.pretty(opView.op ? opView.op.payload : null)

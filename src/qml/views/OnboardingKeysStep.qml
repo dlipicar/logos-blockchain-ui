@@ -18,6 +18,7 @@ ColumnLayout {
     // Rows { address, label } — every key in the keystore, not only the ones
     // the config wires to a job.
     property var keys: []
+    property bool keysLoading: false
     property string keystorePath: ""
     // The keystore for this config is already saved, so the gate is satisfied
     // and the checkbox is redundant.
@@ -88,7 +89,7 @@ ColumnLayout {
                     spacing: Theme.spacing.medium
 
                     LogosText {
-                        Layout.preferredWidth: 180
+                        Layout.preferredWidth: Math.min(180, keyRow.width * 0.35)
                         text: keyRow.modelData.label || qsTr("Untitled key")
                         color: Theme.palette.text
                         font.pixelSize: Theme.typography.secondaryText
@@ -103,7 +104,8 @@ ColumnLayout {
                         color: Theme.palette.textSecondary
                         font.family: Theme.typography.mono
                         font.pixelSize: Theme.typography.secondaryText
-                        elide: Text.ElideRight
+                        // Both ends of a key identify it.
+                        elide: Text.ElideMiddle
                     }
 
                     LogosCopyButton { value: keyRow.modelData.address || "" }
@@ -112,10 +114,27 @@ ColumnLayout {
         }
     }
 
+    RowLayout {
+        objectName: "keysLoadingRow"
+        Layout.fillWidth: true
+        visible: root.keysLoading
+        spacing: Theme.spacing.small
+
+        LogosSpinner { running: root.keysLoading }
+
+        LogosText {
+            Layout.fillWidth: true
+            text: qsTr("Reading your keys…")
+            color: Theme.palette.textSecondary
+            font.pixelSize: Theme.typography.secondaryText
+        }
+    }
+
     LogosText {
+        objectName: "keysNotListedText"
         Layout.fillWidth: true
         Layout.minimumWidth: 0
-        visible: root.keys.length === 0
+        visible: !root.keysLoading && root.keys.length === 0
         text: qsTr("The keystore's contents could not be listed. That does not stop you "
                    + "backing it up — the file is what matters, and Download saves it.")
         color: Theme.palette.textTertiary
@@ -142,6 +161,8 @@ ColumnLayout {
     LogosCheckbox {
         id: savedCheckBox
         objectName: "keysAcknowledgeCheckbox"
+        Layout.fillWidth: true
+        labelItem.wrapMode: Text.Wrap
         visible: !root.alreadyBackedUp
         text: qsTr("I've backed up my keys somewhere safe")
         font.pixelSize: Theme.typography.secondaryText
