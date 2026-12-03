@@ -81,7 +81,7 @@ ColumnLayout {
     LogosText {
         Layout.alignment: Qt.AlignLeft
         visible: !root.embedded
-        font.bold: true
+        font.weight: Theme.typography.weightBold
         text: qsTr("Proof of Work")
     }
 

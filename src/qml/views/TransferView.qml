@@ -78,15 +78,6 @@ ColumnLayout {
             id: transferFromCombo
             objectName: "transferFromCombo"
             Layout.fillWidth: true
-            implicitHeight: 40
-            background: Rectangle {
-                radius: Theme.spacing.radiusSmall
-                color: Theme.palette.backgroundSecondary
-                border.width: 1
-                border.color: transferFromCombo.activeFocus
-                              ? Theme.palette.overlayOrange
-                              : Theme.palette.backgroundElevated
-            }
             model: root.accountRows
             address: root.fromAddress
             onPicked: function(address) { root.fromAddress = address }

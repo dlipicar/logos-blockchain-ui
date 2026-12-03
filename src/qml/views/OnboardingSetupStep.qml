@@ -5,6 +5,7 @@ import QtCore
 
 import Logos.Theme
 import Logos.Controls
+import Logos.Layouts
 
 import "OnboardingPaths.js" as OnboardingPaths
 
@@ -69,57 +70,52 @@ ColumnLayout {
             font.weight: Theme.typography.weightMedium
         }
 
-        RowLayout {
+        // The label above, so the path gets the whole row beside Browse.
+        LogosFormField {
             Layout.fillWidth: true
-            spacing: Theme.spacing.medium
+            label: qsTr("User config")
 
-            LogosText {
-                Layout.preferredWidth: 110
-                text: qsTr("User config")
-                color: Theme.palette.textSecondary
-                font.pixelSize: Theme.typography.secondaryText
-            }
+            RowLayout {
+                spacing: Theme.spacing.medium
 
-            LogosTextField {
-                id: userConfigField
-                objectName: "setupUserConfigField"
-                Layout.fillWidth: true
-                placeholderText: qsTr("~/.logos/node/user_config.yaml")
-                Component.onCompleted: text = root.userConfigPath
-                onTextChanged: root.userConfigPathSelected(text.trim())
-            }
+                LogosTextField {
+                    id: userConfigField
+                    objectName: "setupUserConfigField"
+                    Layout.fillWidth: true
+                    placeholderText: qsTr("~/.logos/node/user_config.yaml")
+                    Component.onCompleted: text = root.userConfigPath
+                    onTextChanged: root.userConfigPathSelected(text.trim())
+                }
 
-            LogosButton {
-                objectName: "setupBrowseUserConfigButton"
-                text: qsTr("Browse")
-                onClicked: userConfigFileDialog.open()
+                LogosButton {
+                    objectName: "setupBrowseUserConfigButton"
+                    text: qsTr("Browse")
+                    onClicked: userConfigFileDialog.open()
+                }
             }
         }
 
-        RowLayout {
+        LogosFormField {
             Layout.fillWidth: true
-            spacing: Theme.spacing.medium
+            label: qsTr("Deployment")
 
-            LogosText {
-                Layout.preferredWidth: 110
-                text: qsTr("Deployment")
-                color: Theme.palette.textSecondary
-                font.pixelSize: Theme.typography.secondaryText
-            }
+            RowLayout {
+                spacing: Theme.spacing.medium
 
-            LogosTextField {
-                id: deploymentField
-                objectName: "setupDeploymentField"
-                Layout.fillWidth: true
-                placeholderText: qsTr("Optional — defaults to the public testnet")
-                Component.onCompleted: text = root.deploymentConfigPath
-                onTextChanged: root.deploymentConfigPathSelected(text.trim())
-            }
+                LogosTextField {
+                    id: deploymentField
+                    objectName: "setupDeploymentField"
+                    Layout.fillWidth: true
+                    placeholderText: qsTr("Optional — defaults to the public testnet")
+                    Component.onCompleted: text = root.deploymentConfigPath
+                    onTextChanged: root.deploymentConfigPathSelected(text.trim())
+                }
 
-            LogosButton {
-                objectName: "setupBrowseDeploymentButton"
-                text: qsTr("Browse")
-                onClicked: deploymentConfigFileDialog.open()
+                LogosButton {
+                    objectName: "setupBrowseDeploymentButton"
+                    text: qsTr("Browse")
+                    onClicked: deploymentConfigFileDialog.open()
+                }
             }
         }
 

@@ -6,6 +6,7 @@ import QtQuick.Layouts
 
 import Logos.Theme
 import Logos.Controls
+import Logos.Layouts
 
 import Logos.BlockchainBackend 1.0
 
@@ -670,19 +671,23 @@ Item {
                 contentItem: ColumnLayout {
                     spacing: Theme.spacing.small
 
-                    RowLayout {
+                    // The status column moves under the headline when it
+                    // would leave the headline less than half the row.
+                    LogosItemLayout {
+                        id: heroLine
                         Layout.fillWidth: true
-                        spacing: 0
+                        minimumContentWidth: width / 2
 
                         RowLayout {
-                            Layout.fillWidth: false
-                            Layout.alignment: Qt.AlignTop
                             spacing: 0
 
                             LogosText {
+                                objectName: "nodeStatusHeadline"
+                                Layout.fillWidth: true
+                                Layout.maximumWidth: Math.ceil(implicitWidth)
                                 text: d.display.label
                                 color: d.display.color
-                                font.pixelSize: 32
+                                font.pixelSize: Theme.typography.titleText
                                 font.weight: Theme.typography.weightBold
                                 elide: Text.ElideRight
                             }
@@ -701,7 +706,7 @@ Item {
 
                                         text: "."
                                         color: d.display.color
-                                        font.pixelSize: 32
+                                        font.pixelSize: Theme.typography.titleText
                                         font.weight: Theme.typography.weightBold
 
                                         SequentialAnimation on opacity {
@@ -717,21 +722,21 @@ Item {
                                 }
                             }
 
+                            Item { Layout.fillWidth: true }
                         }
 
-                        Item { Layout.fillWidth: true }
-
-                        ColumnLayout {
-                            Layout.alignment: Qt.AlignTop
-                            Layout.maximumWidth: root.width * 0.45
+                        meta: ColumnLayout {
+                            Layout.fillWidth: true
+                            visible: d.showUptime || d.display.sub.length > 0
+                                     || root.offerDatabaseReset
                             spacing: Theme.spacing.tiny
 
                             LogosText {
-                                Layout.alignment: Qt.AlignRight
+                                Layout.alignment: heroLine.wrapped ? Qt.AlignLeft : Qt.AlignRight
                                 visible: d.showUptime
                                 text: qsTr("Uptime: %1").arg(d.uptimeText(root.uptimeSeconds))
                                 color: Theme.palette.textSecondary
-                                font.pixelSize: Theme.typography.secondaryText    
+                                font.pixelSize: Theme.typography.secondaryText
                                 opacity: d.infoOpacity
                             }
 
@@ -748,12 +753,12 @@ Item {
                                                          : Theme.palette.textTertiary
                                 font.pixelSize: Theme.typography.secondaryText
                                 wrapMode: Text.WordWrap
-                                horizontalAlignment: Text.AlignRight
+                                horizontalAlignment: heroLine.wrapped ? Text.AlignLeft : Text.AlignRight
                             }
 
                             LogosButton {
                                 objectName: "dashboardResetDatabaseButton"
-                                Layout.alignment: Qt.AlignRight
+                                Layout.alignment: heroLine.wrapped ? Qt.AlignLeft : Qt.AlignRight
                                 Layout.topMargin: Theme.spacing.small
                                 visible: root.offerDatabaseReset
                                 text: qsTr("Reset and restart")
@@ -761,9 +766,7 @@ Item {
                             }
                         }
 
-                        LogosInfoButton {
-                            Layout.alignment: Qt.AlignTop
-                            Layout.leftMargin: Theme.spacing.small
+                        trailing: LogosInfoButton {
                             title: qsTr("Status")
                             dialogContentItem: InfoSections { info: InfoContent.status }
                         }

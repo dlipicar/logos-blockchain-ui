@@ -78,6 +78,8 @@ ColumnLayout {
         property string pendingAccount: ""
 
         readonly property int accountColumnWidth: 260
+        // Below this the rows stack: the account, then what goes with it.
+        readonly property bool narrow: root.width < accountColumnWidth + 340
 
         // `initialTargets` is bound from the parent, so its change signal fires
         // DURING creation — before the ListModel below is built — and seeding
@@ -193,14 +195,18 @@ ColumnLayout {
         wrapMode: Text.WordWrap
     }
 
-    RowLayout {
+    GridLayout {
         Layout.fillWidth: true
-        spacing: Theme.spacing.small
+        columns: d.narrow ? 2 : 5
+        columnSpacing: Theme.spacing.small
+        rowSpacing: Theme.spacing.small
 
         AccountComboBox {
             id: accountCombo
             objectName: root.handlePrefix + "AccountCombo"
-            Layout.preferredWidth: d.accountColumnWidth
+            Layout.columnSpan: d.narrow ? 2 : 1
+            Layout.fillWidth: d.narrow
+            Layout.preferredWidth: d.narrow ? -1 : d.accountColumnWidth
             placeholderText: qsTr("Account…")
             model: root.accounts
             address: d.pendingAccount
@@ -264,13 +270,17 @@ ColumnLayout {
             Layout.fillWidth: true
             spacing: Theme.spacing.tiny
 
-            RowLayout {
+            GridLayout {
                 Layout.fillWidth: true
-                spacing: Theme.spacing.small
+                columns: d.narrow ? 2 : 4
+                columnSpacing: Theme.spacing.small
+                rowSpacing: Theme.spacing.tiny
 
                 RowLayout {
-                    Layout.preferredWidth: d.accountColumnWidth
-                    Layout.maximumWidth: d.accountColumnWidth
+                    Layout.columnSpan: d.narrow ? 2 : 1
+                    Layout.fillWidth: d.narrow
+                    Layout.preferredWidth: d.narrow ? -1 : d.accountColumnWidth
+                    Layout.maximumWidth: d.narrow ? -1 : d.accountColumnWidth
                     spacing: Theme.spacing.small
 
                     LogosText {
@@ -293,12 +303,16 @@ ColumnLayout {
                 }
 
                 LogosText {
+                    Layout.fillWidth: d.narrow
                     text: d.thresholdLabel(targetRow.threshold)
                     color: Theme.palette.textSecondary
                     font.pixelSize: Theme.typography.secondaryText
                 }
 
-                Item { Layout.fillWidth: true }
+                Item {
+                    Layout.fillWidth: true
+                    visible: !d.narrow
+                }
 
                 LogosButton {
                     text: qsTr("Remove")

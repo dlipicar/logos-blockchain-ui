@@ -28,6 +28,9 @@ Rectangle {
     property int txsWidth: 180
     property int chevronWidth: 42
     property int rowPadding: 12
+    // Consensus and TXs in the collapsed row; off in a narrow table, which
+    // hides their columns too.
+    property bool showSummaryExtras: true
 
     QtObject {
         id: d
@@ -144,6 +147,7 @@ Rectangle {
                 Item {
                     Layout.preferredWidth: del.consensusWidth
                     Layout.fillHeight: true
+                    visible: del.showSummaryExtras
 
                     LogosBadge {
                         anchors.left: parent.left
@@ -165,6 +169,7 @@ Rectangle {
                 Item {
                     Layout.preferredWidth: del.txsWidth
                     Layout.fillHeight: true
+                    visible: del.showSummaryExtras
 
                     LogosText {
                         anchors.left: parent.left
@@ -246,7 +251,7 @@ Rectangle {
                 LogosText {
                     text: (d.proofExpanded ? "▾ " : "▸ ") + qsTr("Proof of leadership")
                     font.pixelSize: Theme.typography.secondaryText
-                    font.bold: true
+                    font.weight: Theme.typography.weightBold
                 }
                 Item { Layout.fillWidth: true }
                 TapHandler { onTapped: d.proofExpanded = !d.proofExpanded }
@@ -267,7 +272,7 @@ Rectangle {
                 visible: !d.isUnparsed
                 text: qsTr("Transactions (%1)").arg(model.txCount || 0)
                 font.pixelSize: Theme.typography.secondaryText
-                font.bold: true
+                font.weight: Theme.typography.weightBold
             }
             ColumnLayout {
                 Layout.fillWidth: true
@@ -302,7 +307,7 @@ Rectangle {
                 LogosText {
                     text: qsTr("Raw payload")
                     font.pixelSize: Theme.typography.secondaryText
-                    font.bold: true
+                    font.weight: Theme.typography.weightBold
                 }
                 Item { Layout.fillWidth: true }
                 LogosCopyButton { value: model.rawJson || "" }

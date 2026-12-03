@@ -3,6 +3,7 @@ import QtQuick.Layouts
 
 import Logos.Theme
 import Logos.Controls
+import Logos.Layouts
 
 import "powDefaults.js" as PowDefaults
 
@@ -73,26 +74,36 @@ ColumnLayout {
         contentItem: ColumnLayout {
             spacing: Theme.spacing.small
 
-            RowLayout {
+            // The badge goes under the title when there is no room; the
+            // switch stays on the first line.
+            LogosItemLayout {
                 Layout.fillWidth: true
                 spacing: Theme.spacing.small
 
-                LogosText {
-                    text: qsTr("Claim mined rewards automatically")
-                    color: Theme.palette.text
-                    font.pixelSize: Theme.typography.primaryText
-                    font.weight: Theme.typography.weightMedium
+                Flow {
+                    id: autoClaimTitleFlow
+                    spacing: Theme.spacing.small
+
+                    LogosText {
+                        width: Math.min(implicitWidth, autoClaimTitleFlow.width)
+                        height: Math.max(implicitHeight, recommendedBadge.height)
+                        verticalAlignment: Text.AlignVCenter
+                        text: qsTr("Claim mined rewards automatically")
+                        color: Theme.palette.text
+                        font.pixelSize: Theme.typography.primaryText
+                        font.weight: Theme.typography.weightMedium
+                        wrapMode: Text.Wrap
+                    }
+
+                    LogosBadge {
+                        id: recommendedBadge
+                        objectName: "miningRecommendedBadge"
+                        text: qsTr("Recommended")
+                        color: Theme.palette.success
+                    }
                 }
 
-                LogosBadge {
-                    objectName: "miningRecommendedBadge"
-                    text: qsTr("Recommended")
-                    color: Theme.palette.success
-                }
-
-                Item { Layout.fillWidth: true }
-
-                LogosSwitch {
+                trailing: LogosSwitch {
                     id: autoClaimSwitch
                     objectName: "onboardingAutoClaimSwitch"
                     checked: true

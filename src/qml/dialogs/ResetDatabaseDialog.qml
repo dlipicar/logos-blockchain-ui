@@ -26,11 +26,11 @@ LogosDialog {
     parent: hostOverlay
     anchors.centerIn: parent
     modal: true
-    width: hostOverlay ? Math.min(480, hostOverlay.width - 2 * Theme.spacing.xxlarge) : 480
+    preferredWidth: 480
 
     title: qsTr("Reset the database?")
 
-    contentItem: ColumnLayout {
+    body: ColumnLayout {
         spacing: Theme.spacing.small
 
         LogosText {

@@ -272,21 +272,25 @@ ColumnLayout {
 
             ColumnLayout {
                 Layout.fillWidth: true
-                spacing: 2
+                spacing: Theme.spacing.tiny
 
                 LogosText {
                     objectName: "onboardingStepTitle"
+                    Layout.fillWidth: true
                     text: qsTr("Set up your node")
                     color: Theme.palette.text
                     font.pixelSize: Theme.typography.titleText
                     font.weight: Theme.typography.weightBold
+                    wrapMode: Text.Wrap
                 }
 
                 LogosText {
                     objectName: "onboardingStepSubtitle"
+                    Layout.fillWidth: true
                     text: qsTr("Advanced setup — configure and secure your node.")
                     color: Theme.palette.textSecondary
                     font.pixelSize: Theme.typography.secondaryText
+                    wrapMode: Text.Wrap
                 }
             }
 
@@ -294,7 +298,9 @@ ColumnLayout {
 
         RowLayout {
             objectName: "onboardingStepRail"
-            visible: d.steps.length > 1
+            // Shown for a one-step route too, so the header doesn't jump
+            // when the route changes.
+            visible: d.steps.length > 0
             Layout.fillWidth: true
             spacing: Theme.spacing.small
 
@@ -308,12 +314,12 @@ ColumnLayout {
 
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
-                    spacing: 4
+                    spacing: Theme.spacing.tiny
 
                     Rectangle {
                         Layout.fillWidth: true
-                        height: 4
-                        radius: 2
+                        height: Theme.layouts.wizard.railHeight
+                        radius: Theme.spacing.radiusTiny
                         color: railStep.index <= d.stepIndex ? Theme.palette.primary
                                                     : Theme.palette.border
                     }
@@ -324,7 +330,7 @@ ColumnLayout {
                         text: (railStep.index + 1) + ". " + railStep.modelData
                         color: railStep.index === d.stepIndex ? Theme.palette.text
                                                               : Theme.palette.textTertiary
-                        font.pixelSize: OnboardingText.fieldHint
+                        font.pixelSize: Theme.layouts.wizard.railLabelText
                         font.weight: railStep.index === d.stepIndex
                             ? Theme.typography.weightBold
                             : Theme.typography.weightRegular
@@ -416,50 +422,56 @@ ColumnLayout {
 
     // ---- Footer ------------------------------------------------------------
 
-    RowLayout {
+    ColumnLayout {
         Layout.fillWidth: true
         Layout.leftMargin: Theme.spacing.large
         Layout.rightMargin: Theme.spacing.large
         Layout.bottomMargin: Theme.spacing.large
         visible: d.step !== "welcome"
-        spacing: Theme.spacing.medium
-
-        LogosButton {
-            objectName: "onboardingExitButton"
-            visible: root.canExit
-            enabled: !root.busy
-            text: qsTr("Exit")
-            onClicked: root.exitRequested()
-        }
-
-        LogosButton {
-            objectName: "onboardingBackButton"
-            visible: d.canGoBack
-            enabled: !root.busy
-            text: qsTr("Back")
-            onClicked: d.back()
-        }
-
-        Item { Layout.fillWidth: true }
+        spacing: Theme.spacing.small
 
         // The one thing the keys step's gate cannot say for itself: the button
         // is disabled and the reason is a checkbox two rows up.
         LogosText {
             objectName: "onboardingAdvanceHint"
+            Layout.fillWidth: true
             visible: d.advanceHint.length > 0
             text: d.advanceHint
             color: Theme.palette.textTertiary
             font.pixelSize: Theme.typography.secondaryText
+            horizontalAlignment: Text.AlignRight
+            wrapMode: Text.Wrap
         }
 
-        LogosButton {
-            objectName: "onboardingAdvanceButton"
-            variant: LogosButton.Variant.Primary
-            Layout.preferredHeight: 44
-            Layout.minimumWidth: 160
-            enabled: d.canAdvance
-            text: d.advanceText
-            onClicked: d.advance()
+        // Stacks full width, the main button last, when the row doesn't fit.
+        LogosButtonRow {
+            Layout.fillWidth: true
+
+            leftActions: [
+                LogosButton {
+                    objectName: "onboardingExitButton"
+                    visible: root.canExit
+                    enabled: !root.busy
+                    text: qsTr("Exit")
+                    onClicked: root.exitRequested()
+                },
+                LogosButton {
+                    objectName: "onboardingBackButton"
+                    visible: d.canGoBack
+                    enabled: !root.busy
+                    text: qsTr("Back")
+                    onClicked: d.back()
+                }
+            ]
+
+            rightActions: LogosButton {
+                objectName: "onboardingAdvanceButton"
+                variant: LogosButton.Variant.Primary
+                Layout.minimumWidth: Theme.layouts.wizard.nextMinWidth
+                enabled: d.canAdvance
+                text: d.advanceText
+                onClicked: d.advance()
+            }
         }
     }
 }

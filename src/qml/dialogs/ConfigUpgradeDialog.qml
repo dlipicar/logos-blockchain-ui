@@ -67,9 +67,6 @@ LogosWarningDialog {
 
         readonly property bool shouldShow:
             d.stale || d.unreadable || d.keystoreMissing || d.newer
-        readonly property real maxHeight: d.hostOverlay
-            ? d.hostOverlay.height - 2 * Theme.spacing.xxlarge
-            : 600
 
         readonly property string heading:
               d.unreadable ? qsTr("This config can't be read")
@@ -125,16 +122,13 @@ LogosWarningDialog {
     modal: true
     closePolicy: Popup.NoAutoClose
 
-    width: d.hostOverlay
-           ? Math.min(560, d.hostOverlay.width - 2 * Theme.spacing.xxlarge)
-           : 560
-    height: Math.min(implicitHeight, d.maxHeight)
+    preferredWidth: 560
 
     title: d.heading
     accentColor: d.accent
     iconSource: d.icon
 
-    contentItem: ColumnLayout {
+    body: ColumnLayout {
         spacing: Theme.spacing.medium
 
         LogosText {

@@ -608,91 +608,113 @@ Rectangle {
             }
 
             // ---- Header: identity + mining and node controls ----
-            RowLayout {
+            // One line while the title and the buttons fit beside each other;
+            // otherwise the title (up to two lines) beside the mark, and the
+            // buttons sharing a row of their own under both.
+            GridLayout {
+                id: header
                 Layout.fillWidth: true
-                spacing: Theme.spacing.medium
+                columns: header.stacked ? 2 : 3
+                columnSpacing: Theme.spacing.medium
+                rowSpacing: Theme.spacing.medium
 
-                // The Logos mark, not a node glyph. The asset is a 48:66 lambda,
-                // so a 30x30 box renders it 22x30 — LogosIcon preserves aspect.
+                // From the buttons' own widths: their layout widths change with it.
+                readonly property bool stacked: header.width < headerMark.Layout.preferredWidth
+                    + headerTitle.implicitWidth + 2 * header.columnSpacing
+                    + fundMiningButton.implicitWidth + headerButtons.spacing
+                    + nodeRunButton.implicitWidth
+
+                // The Logos mark, not a node glyph. The asset is a 48:66 lambda;
+                // LogosIcon preserves aspect.
                 LogosIcon {
+                    id: headerMark
+                    Layout.preferredWidth: Theme.size.controlSmall
+                    Layout.preferredHeight: Theme.size.controlSmall
                     Layout.alignment: Qt.AlignVCenter
-                    Layout.preferredWidth: 30
-                    Layout.preferredHeight: 30
                     source: Qt.resolvedUrl("icons/logos.svg")
                     color: Theme.palette.text
                 }
 
                 LogosText {
+                    id: headerTitle
+                    Layout.fillWidth: true
                     Layout.alignment: Qt.AlignVCenter
                     text: qsTr("Blockchain Node")
                     color: Theme.palette.text
-                    // 28 sits between panelTitleText (24) and titleText (30);
-                    // no token matches, and the design measures at 28.
-                    font.pixelSize: 28
+                    font.pixelSize: Theme.typography.titleText
                     font.weight: Theme.typography.weightBold
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 2
+                    elide: Text.ElideRight
                 }
 
-                Item { Layout.fillWidth: true }
+                RowLayout {
+                    id: headerButtons
+                    Layout.columnSpan: header.stacked ? 2 : 1
+                    Layout.fillWidth: header.stacked
+                    spacing: Theme.spacing.medium
 
-                // Mining pays PoW rewards into the leader's funding key, which
-                // is what PoS stakes from — so this is how a fresh node funds
-                // itself. Secondary next to the node control: starting the node
-                // is still the primary action on this header.
-                LogosButton {
-                    id: fundMiningButton
-                    objectName: "fundMiningButton"
-                    text: opPage.miningActive ? qsTr("Stop Mining") : qsTr("Fund")
-                    // Mining against a chain we haven't caught up with burns CPU
-                    // for nothing: a ticket is anchored to a recent block hash
-                    // and expires outside the acceptance window. Stopping stays
-                    // available either way — a node that falls behind while
-                    // mining must not trap the user with the CPU still pinned.
-                    enabled: opPage.nodeRunning && (opPage.miningActive || monitor.synced)
-                    // The one thing the button cannot say for itself. The
-                    // prototype assumed mining stopped at a funding target; this
-                    // build has no target and does not stop. What that costs is
-                    // spelled out on the Mining tab rather than crammed in here.
-                    LogosToolTip {
-                        text: qsTr("Mining runs until you stop it")
-                        placement: LogosToolTip.Placement.Bottom
-                        visible: fundMiningButton.hovered
-                    }
-                    onClicked: {
-                        if (!root.backend)
-                            return
-                        _d.miningError = ""
-                        logos.watch(
-                            opPage.miningActive ? root.backend.powStopMining()
-                                          : root.backend.powStartMining(),
-                            function(result) {
-                                if (!result.success)
-                                    _d.miningError = _d.errorText(result.error)
-                            },
-                            function(error) { _d.miningError = _d.errorText(error) }
-                        )
-                    }
-                }
-
-                LogosButton {
-                    objectName: "nodeRunButton"
-                    variant: LogosButton.Variant.Primary
-                    text: opPage.stopping
-                          ? (opPage.stoppingSeconds > 0
-                             ? qsTr("Stopping… %1s").arg(opPage.stoppingSeconds)
-                             : qsTr("Stopping…"))
-                          : opPage.canStop ? qsTr("Stop Node")
-                          : qsTr("Start Node")
-                    enabled: !opPage.stopping && (opPage.canStop || opPage.canStart)
-                    onClicked: {
-                        if (!root.backend)
-                            return
-                        if (opPage.canStop) {
-                            root.backend.stopBlockchain()
-                            return
+                    LogosButton {
+                        id: fundMiningButton
+                        objectName: "fundMiningButton"
+                        Layout.fillWidth: header.stacked
+                        Layout.preferredWidth: header.stacked ? 1 : -1
+                        text: opPage.miningActive ? qsTr("Stop Mining") : qsTr("Fund")
+                        // Mining against a chain we haven't caught up with burns CPU
+                        // for nothing: a ticket is anchored to a recent block hash
+                        // and expires outside the acceptance window. Stopping stays
+                        // available either way — a node that falls behind while
+                        // mining must not trap the user with the CPU still pinned.
+                        enabled: opPage.nodeRunning && (opPage.miningActive || monitor.synced)
+                        // The one thing the button cannot say for itself. The
+                        // prototype assumed mining stopped at a funding target; this
+                        // build has no target and does not stop. What that costs is
+                        // spelled out on the Mining tab rather than crammed in here.
+                        LogosToolTip {
+                            text: qsTr("Mining runs until you stop it")
+                            placement: LogosToolTip.Placement.Bottom
+                            visible: fundMiningButton.hovered
                         }
-                        // A refused config is tried again too: the file may have
-                        // been fixed since, and if not the dialog comes back.
-                        root.backend.startBlockchain()
+                        onClicked: {
+                            if (!root.backend)
+                                return
+                            _d.miningError = ""
+                            logos.watch(
+                                opPage.miningActive ? root.backend.powStopMining()
+                                              : root.backend.powStartMining(),
+                                function(result) {
+                                    if (!result.success)
+                                        _d.miningError = _d.errorText(result.error)
+                                },
+                                function(error) { _d.miningError = _d.errorText(error) }
+                            )
+                        }
+                    }
+
+                    LogosButton {
+                        id: nodeRunButton
+                        objectName: "nodeRunButton"
+                        Layout.fillWidth: header.stacked
+                        Layout.preferredWidth: header.stacked ? 1 : -1
+                        variant: LogosButton.Variant.Primary
+                        text: opPage.stopping
+                              ? (opPage.stoppingSeconds > 0
+                                 ? qsTr("Stopping… %1s").arg(opPage.stoppingSeconds)
+                                 : qsTr("Stopping…"))
+                              : opPage.canStop ? qsTr("Stop Node")
+                              : qsTr("Start Node")
+                        enabled: !opPage.stopping && (opPage.canStop || opPage.canStart)
+                        onClicked: {
+                            if (!root.backend)
+                                return
+                            if (opPage.canStop) {
+                                root.backend.stopBlockchain()
+                                return
+                            }
+                            // A refused config is tried again too: the file may have
+                            // been fixed since, and if not the dialog comes back.
+                            root.backend.startBlockchain()
+                        }
                     }
                 }
             }
@@ -804,49 +826,57 @@ Rectangle {
                 }
 
                 // ---- Section 1: Rewards ----
-                LeaderRewardsView {
-                    id: leaderRewardsView
-                    nodeOffSeverity: root.nodeOffSeverity
-                    vouchersJson: root.claimableVouchersJson
-                    submittedCount: root.backend ? root.backend.earnedClaimsSubmitted : 0
-                    pendingCount: root.backend ? root.backend.earnedClaimsPending : 0
-                    claimsModel: root.claimsModel
-                    nodeOffReason: root.nodeOffReason
-                    timeInfoJson: monitor.timeInfoJson
+                // Scrolls on a short window; at least the window tall, so the
+                // history list fills what is left on a tall one.
+                LogosScrollView {
+                    id: rewardsScroll
 
-                    onClaimLeaderRewardsRequested: function() {
-                        if (!root.backend) {
-                            leaderRewardsView.setLeaderClaimError(qsTr("Backend not connected."))
-                            return
-                        }
-                        logos.watch(
-                            root.backend.claimLeaderRewards(),
-                            function(result) {
-                                if (result.success) {
-                                    leaderRewardsView.setLeaderClaimResult(result.value, true)
-                                } else {
-                                    leaderRewardsView.setLeaderClaimError(result.error)
-                                }
-                                root.refreshClaimableVouchers()
-                            },
-                            function(error) {
-                                leaderRewardsView.setLeaderClaimError(error)
+                    LeaderRewardsView {
+                        id: leaderRewardsView
+                        width: rewardsScroll.availableWidth
+                        height: Math.max(rewardsScroll.availableHeight, implicitHeight)
+                        nodeOffSeverity: root.nodeOffSeverity
+                        vouchersJson: root.claimableVouchersJson
+                        submittedCount: root.backend ? root.backend.earnedClaimsSubmitted : 0
+                        pendingCount: root.backend ? root.backend.earnedClaimsPending : 0
+                        claimsModel: root.claimsModel
+                        nodeOffReason: root.nodeOffReason
+                        timeInfoJson: monitor.timeInfoJson
+
+                        onClaimLeaderRewardsRequested: function() {
+                            if (!root.backend) {
+                                leaderRewardsView.setLeaderClaimError(qsTr("Backend not connected."))
+                                return
                             }
-                        )
-                    }
-                    onCopyToClipboard: (text) => {
-                        root.copyText(text)
-                    }
-                    onHistoryPendingOnlyChanged: function(pendingOnly) {
-                        if (root.backend)
-                            root.backend.setClaimHistoryFilter(pendingOnly ? 1 : 0)
-                    }
-                    // Section 2 is the Explorer — keep in step with the tab bar.
-                    onOpenInExplorerRequested: function(id) {
-                        if (!id || id.length === 0)
-                            return
-                        sectionTabs.currentIndex = 2
-                        explorerView.searchFor(id)
+                            logos.watch(
+                                root.backend.claimLeaderRewards(),
+                                function(result) {
+                                    if (result.success) {
+                                        leaderRewardsView.setLeaderClaimResult(result.value, true)
+                                    } else {
+                                        leaderRewardsView.setLeaderClaimError(result.error)
+                                    }
+                                    root.refreshClaimableVouchers()
+                                },
+                                function(error) {
+                                    leaderRewardsView.setLeaderClaimError(error)
+                                }
+                            )
+                        }
+                        onCopyToClipboard: (text) => {
+                            root.copyText(text)
+                        }
+                        onHistoryPendingOnlyChanged: function(pendingOnly) {
+                            if (root.backend)
+                                root.backend.setClaimHistoryFilter(pendingOnly ? 1 : 0)
+                        }
+                        // Section 2 is the Explorer — keep in step with the tab bar.
+                        onOpenInExplorerRequested: function(id) {
+                            if (!id || id.length === 0)
+                                return
+                            sectionTabs.currentIndex = 2
+                            explorerView.searchFor(id)
+                        }
                     }
                 }
 
@@ -904,6 +934,7 @@ Rectangle {
                 // ---- Section 3: Wallet ----
                 WalletView {
                     id: walletView
+                    objectName: "walletView"
                     nodeOffSeverity: root.nodeOffSeverity
                     nodeOffReason: root.nodeOffReason
                     accountsModel: root.accountsModel
@@ -964,54 +995,62 @@ Rectangle {
                 }
 
                 // ---- Section 4: Mining (PoW tickets and claiming) ----
-                MiningView {
-                    id: miningView
-                    nodeOffSeverity: root.nodeOffSeverity
-                    nodeRunning: opPage.nodeRunning
-                    submittedCount: root.backend ? root.backend.powClaimsSubmitted : 0
-                    pendingCount: root.backend ? root.backend.powClaimsPending : 0
-                    powRewardsLepta: root.backend ? root.backend.powRewardsLepta : ""
-                    claimsModel: root.miningClaimsModel
-                    nodeOffReason: root.nodeOffReason
-                    timeInfoJson: monitor.timeInfoJson
-                    accounts: root.backend ? root.backend.accountRows : []
+                // Scrolls on a short window; at least the window tall, so the
+                // history list fills what is left on a tall one.
+                LogosScrollView {
+                    id: miningScroll
 
-                    claimableTickets: root.backend ? root.backend.claimableTickets : 0
-                    soonestExpirySlots: root.backend ? root.backend.soonestExpirySlots : -1
-                    soonestExpiryCount: root.backend ? root.backend.soonestExpiryCount : 0
-                    claimableLoaded: root.backend ? root.backend.claimableLoaded : false
-                    claimableError: root.backend ? root.backend.claimableError : ""
+                    MiningView {
+                        id: miningView
+                        width: miningScroll.availableWidth
+                        height: Math.max(miningScroll.availableHeight, implicitHeight)
+                        nodeOffSeverity: root.nodeOffSeverity
+                        nodeRunning: opPage.nodeRunning
+                        submittedCount: root.backend ? root.backend.powClaimsSubmitted : 0
+                        pendingCount: root.backend ? root.backend.powClaimsPending : 0
+                        powRewardsLepta: root.backend ? root.backend.powRewardsLepta : ""
+                        claimsModel: root.miningClaimsModel
+                        nodeOffReason: root.nodeOffReason
+                        timeInfoJson: monitor.timeInfoJson
+                        accounts: root.backend ? root.backend.accountRows : []
 
-                    miningActive: opPage.miningActive
-                    chainOnline: monitor.modeOnline
-                    powStatusKnown: root.backend ? root.backend.powStatusKnown : false
-                    powRewardsEnabled: root.backend ? root.backend.powRewardsEnabled : false
-                    autoClaimArmed: root.backend ? root.backend.autoClaimArmed : false
-                    autoClaimSelfDisarmed: root.backend ? root.backend.autoClaimSelfDisarmed : false
-                    autoClaimTick: root.backend ? root.backend.autoClaimTick : 0
-                    autoClaimTickUnit: root.backend ? root.backend.autoClaimTickUnit : ""
-                    claimTargets: root.backend ? root.backend.powClaimTargets : []
-                    accountBalances: root.backend ? root.backend.accountBalances : ({})
+                        claimableTickets: root.backend ? root.backend.claimableTickets : 0
+                        soonestExpirySlots: root.backend ? root.backend.soonestExpirySlots : -1
+                        soonestExpiryCount: root.backend ? root.backend.soonestExpiryCount : 0
+                        claimableLoaded: root.backend ? root.backend.claimableLoaded : false
+                        claimableError: root.backend ? root.backend.claimableError : ""
 
-                    claimBusy: _d.claimBusy
-                    claimSuccess: _d.claimSuccess
-                    claimMessage: _d.claimMessage
-                    autoClaimMessage: _d.autoClaimMessage
+                        miningActive: opPage.miningActive
+                        chainOnline: monitor.modeOnline
+                        powStatusKnown: root.backend ? root.backend.powStatusKnown : false
+                        powRewardsEnabled: root.backend ? root.backend.powRewardsEnabled : false
+                        autoClaimArmed: root.backend ? root.backend.autoClaimArmed : false
+                        autoClaimSelfDisarmed: root.backend ? root.backend.autoClaimSelfDisarmed : false
+                        autoClaimTick: root.backend ? root.backend.autoClaimTick : 0
+                        autoClaimTickUnit: root.backend ? root.backend.autoClaimTickUnit : ""
+                        claimTargets: root.backend ? root.backend.powClaimTargets : []
+                        accountBalances: root.backend ? root.backend.accountBalances : ({})
 
-                    onClaimRequested: function(addressHex) { _d.claimPowRewards(addressHex) }
-                    onAutoClaimTargetsSaveRequested: function(targets) {
-                        _d.saveAutoClaimTargets(targets)
-                    }
-                    onAutoClaimToggled: function(enabled) { _d.setAutoClaim(enabled) }
-                    onHistoryPendingOnlyChanged: function(pendingOnly) {
-                        if (root.backend)
-                            root.backend.setMiningHistoryFilter(pendingOnly ? 1 : 0)
-                    }
-                    onOpenInExplorerRequested: function(id) {
-                        if (!id || id.length === 0)
-                            return
-                        sectionTabs.currentIndex = 2
-                        explorerView.searchFor(id)
+                        claimBusy: _d.claimBusy
+                        claimSuccess: _d.claimSuccess
+                        claimMessage: _d.claimMessage
+                        autoClaimMessage: _d.autoClaimMessage
+
+                        onClaimRequested: function(addressHex) { _d.claimPowRewards(addressHex) }
+                        onAutoClaimTargetsSaveRequested: function(targets) {
+                            _d.saveAutoClaimTargets(targets)
+                        }
+                        onAutoClaimToggled: function(enabled) { _d.setAutoClaim(enabled) }
+                        onHistoryPendingOnlyChanged: function(pendingOnly) {
+                            if (root.backend)
+                                root.backend.setMiningHistoryFilter(pendingOnly ? 1 : 0)
+                        }
+                        onOpenInExplorerRequested: function(id) {
+                            if (!id || id.length === 0)
+                                return
+                            sectionTabs.currentIndex = 2
+                            explorerView.searchFor(id)
+                        }
                     }
                 }
 
@@ -1091,10 +1130,7 @@ Rectangle {
                     elide: Text.ElideRight
                 }
 
-                LogosCopyButton {
-                    value: opPage.chainId
-                    size: 16
-                }
+                LogosCopyButton { value: opPage.chainId }
 
                 Item { Layout.fillWidth: true }
             }

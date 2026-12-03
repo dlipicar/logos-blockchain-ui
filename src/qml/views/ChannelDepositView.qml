@@ -291,14 +291,6 @@ ColumnLayout {
         id: picker
         Layout.fillWidth: true
         model: root.accountRows
-        implicitHeight: 40
-        background: Rectangle {
-            radius: Theme.spacing.radiusSmall
-            color: Theme.palette.backgroundSecondary
-            border.width: 1
-            border.color: picker.activeFocus ? Theme.palette.overlayOrange
-                                             : Theme.palette.backgroundElevated
-        }
         delegate: LogosItemDelegate {
             required property var modelData
             required property int index

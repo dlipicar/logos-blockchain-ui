@@ -89,7 +89,7 @@ ColumnLayout {
                     spacing: Theme.spacing.medium
 
                     LogosText {
-                        Layout.preferredWidth: 180
+                        Layout.preferredWidth: Math.min(180, keyRow.width * 0.35)
                         text: keyRow.modelData.label || qsTr("Untitled key")
                         color: Theme.palette.text
                         font.pixelSize: Theme.typography.secondaryText
@@ -104,7 +104,8 @@ ColumnLayout {
                         color: Theme.palette.textSecondary
                         font.family: Theme.typography.mono
                         font.pixelSize: Theme.typography.secondaryText
-                        elide: Text.ElideRight
+                        // Both ends of a key identify it.
+                        elide: Text.ElideMiddle
                     }
 
                     LogosCopyButton { value: keyRow.modelData.address || "" }
@@ -160,6 +161,8 @@ ColumnLayout {
     LogosCheckbox {
         id: savedCheckBox
         objectName: "keysAcknowledgeCheckbox"
+        Layout.fillWidth: true
+        labelItem.wrapMode: Text.Wrap
         visible: !root.alreadyBackedUp
         text: qsTr("I've backed up my keys somewhere safe")
         font.pixelSize: Theme.typography.secondaryText

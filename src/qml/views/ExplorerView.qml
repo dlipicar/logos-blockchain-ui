@@ -272,7 +272,7 @@ ColumnLayout {
                         LogosText {
                             text: qsTr("Block")
                             font.pixelSize: Theme.typography.secondaryText
-                            font.bold: true
+                            font.weight: Theme.typography.weightBold
                         }
                         // slot / version badges
                         LogosText {
@@ -330,7 +330,7 @@ ColumnLayout {
                     LogosText {
                         text: qsTr("Proof of leadership")
                         font.pixelSize: Theme.typography.secondaryText
-                        font.bold: true
+                        font.weight: Theme.typography.weightBold
                         Layout.topMargin: Theme.spacing.small
                     }
                     HashRow {
@@ -353,7 +353,7 @@ ColumnLayout {
                     LogosText {
                         text: qsTr("Transactions (%1)").arg(root.block ? root.block.transactions.length : 0)
                         font.pixelSize: Theme.typography.secondaryText
-                        font.bold: true
+                        font.weight: Theme.typography.weightBold
                         Layout.topMargin: Theme.spacing.small
                     }
                     ColumnLayout {
@@ -399,7 +399,7 @@ ColumnLayout {
                         LogosText {
                             text: qsTr("Transaction")
                             font.pixelSize: Theme.typography.secondaryText
-                            font.bold: true
+                            font.weight: Theme.typography.weightBold
                         }
                         LogosText {
                             visible: root.txSlot.length > 0
