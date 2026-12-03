@@ -72,6 +72,12 @@ sections:
           build_timeout: 3600
           launch_timeout: 3600
           tests:
+            # The inspector answers before Basecamp has loaded the view.
+            - name: "The app has loaded"
+              action: wait_for
+              texts: ["Rewards", "Explorer", "Mining"]
+              timeout: 60000
+
             # Setup shows itself when there is no config, so on a machine that
             # has run the app before the welcome screen is not what opens.
             # "Change config" is the real route back; it lives on the Settings
