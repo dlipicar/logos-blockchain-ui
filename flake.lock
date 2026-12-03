@@ -6,15 +6,16 @@
         "logos-module-builder": "logos-module-builder"
       },
       "locked": {
-        "lastModified": 1796316919,
-        "narHash": "sha256-v1N4JdLp8rgtHtL9f77lnZsGYOlhX2EC2TLJdJ1M7wI=",
+        "lastModified": 1796033135,
+        "narHash": "sha256-2t5Jg30BjQsiFTA79IMQpzoYYo0H2STxyp7wuL9dDfA=",
         "owner": "logos-blockchain",
         "repo": "logos-blockchain-module",
-        "rev": "68298c51e47cfef0ed7e0be5e0527ac1ac526606",
+        "rev": "91967ec1ab9954e839fa539a7eb3dd9ad3fa3457",
         "type": "github"
       },
       "original": {
         "owner": "logos-blockchain",
+        "ref": "0.4.0",
         "repo": "logos-blockchain-module",
         "type": "github"
       }

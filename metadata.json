@@ -1,7 +1,7 @@
 {
   "name": "blockchain_ui",
   "display_name": "Blockchain",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "type": "ui_qml",
   "category": "blockchain",
   "description": "Blockchain UI module for the Logos application",
