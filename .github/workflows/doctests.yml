@@ -31,20 +31,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Linux only, unlike the other UI repos' doc-tests.
-        #
-        # The standalone app bundles blockchain_module, which bundles the
-        # logos_blockchain native library. Darwin binaries reach cachix only via
-        # release.yml, which runs on `v*` tags — never on PRs — so a macOS runner
-        # compiles the Rust node from source on every PR. In practice that
-        # exhausts the runner's APFS /nix volume and dies mid-build:
+        # Linux only. On macOS the full build (app + blockchain_module) runs
+        # on the runner and exhausts its /nix volume:
         #
         #   building '...-logos-blockchain_ui-module-lib-...drv'
         #   error: fsync file descriptor 36: Input/output error
         #
-        # The macOS job has never succeeded. Add it back once darwin builds run
-        # per-PR and populate the cache; until then it is a permanently red check
-        # that tests nothing.
+        # Add macOS back only if darwin outputs get built elsewhere and cached.
         os: [ubuntu-latest]
     runs-on: ${{ matrix.os }}
     # Higher than the sibling UI repos' 90: this app's closure includes the
