@@ -20,6 +20,7 @@ ColumnLayout {
     property bool keysBackedUp: false
     // Rows { address, label } — every key the keystore holds.
     property var keystoreKeys: []
+    property bool keystoreKeysLoading: false
     // Rows { address, roles, roleLabel, label } for the mining step's picker.
     property var powAccounts: []
     // The pow section the config already holds, so the step opens pre-filled.
@@ -394,6 +395,7 @@ ColumnLayout {
             id: keysStep
             objectName: "onboardingKeysStep"
             keys: root.keystoreKeys
+            keysLoading: root.keystoreKeysLoading
             keystorePath: root.nodeKeystorePath
             alreadyBackedUp: root.keysBackedUp
             errorMessage: d.step === "keys" ? root.errorMessage : ""

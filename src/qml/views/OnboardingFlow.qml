@@ -43,6 +43,8 @@ Item {
         property string setupBusyMessage: ""
         property string setupError: ""
         property string powConfigPath: ""
+        // Bumped per keystore listing, so a late reply for an earlier config is dropped.
+        property int keysRequest: 0
 
         // What was selected before this run of the wizard, and whether it has
         // been replaced yet. Only meaningful while creating a new node.
@@ -73,16 +75,27 @@ Item {
                 function(error) { onboardingView.powAccounts = [] })
         }
 
-        function loadKeystoreKeys(configPath) {
+        // `done` runs once the list is in, or failed to load.
+        function loadKeystoreKeys(configPath, done) {
+            const request = ++d.keysRequest
+            const settle = function(keys) {
+                if (request !== d.keysRequest)
+                    return
+                onboardingView.keystoreKeys = keys
+                onboardingView.keystoreKeysLoading = false
+                if (done)
+                    done()
+            }
             onboardingView.keystoreKeys = []
-            if (!root.backend || !configPath || configPath.length === 0)
+            if (!root.backend || !configPath || configPath.length === 0) {
+                settle([])
                 return
+            }
+            onboardingView.keystoreKeysLoading = true
             logos.watch(
                 root.backend.getKeystoreKeys(configPath),
-                function(result) {
-                    onboardingView.keystoreKeys = result.success ? (result.value || []) : []
-                },
-                function(error) { onboardingView.keystoreKeys = [] })
+                function(result) { settle(result.success ? (result.value || []) : []) },
+                function(error) { settle([]) })
         }
 
         function generateConfig(outputPath, initialPeers, netPort, blendPort, httpAddr,
@@ -122,10 +135,13 @@ Item {
                         d.writeQuickStartPow(resolved)
                         return
                     }
-                    d.setupBusy = false
-                    d.setupBusyMessage = ""
-                    d.loadKeystoreKeys(resolved)
-                    onboardingView.configGenerated()
+                    // Still busy until the keys are listed: the keys step must
+                    // not open on an empty list.
+                    d.loadKeystoreKeys(resolved, function() {
+                        d.setupBusy = false
+                        d.setupBusyMessage = ""
+                        onboardingView.configGenerated()
+                    })
                 },
                 function(error) {
                     d.setupBusy = false

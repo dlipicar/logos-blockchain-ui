@@ -18,6 +18,7 @@ ColumnLayout {
     // Rows { address, label } — every key in the keystore, not only the ones
     // the config wires to a job.
     property var keys: []
+    property bool keysLoading: false
     property string keystorePath: ""
     // The keystore for this config is already saved, so the gate is satisfied
     // and the checkbox is redundant.
@@ -112,10 +113,27 @@ ColumnLayout {
         }
     }
 
+    RowLayout {
+        objectName: "keysLoadingRow"
+        Layout.fillWidth: true
+        visible: root.keysLoading
+        spacing: Theme.spacing.small
+
+        LogosSpinner { running: root.keysLoading }
+
+        LogosText {
+            Layout.fillWidth: true
+            text: qsTr("Reading your keys…")
+            color: Theme.palette.textSecondary
+            font.pixelSize: Theme.typography.secondaryText
+        }
+    }
+
     LogosText {
+        objectName: "keysNotListedText"
         Layout.fillWidth: true
         Layout.minimumWidth: 0
-        visible: root.keys.length === 0
+        visible: !root.keysLoading && root.keys.length === 0
         text: qsTr("The keystore's contents could not be listed. That does not stop you "
                    + "backing it up — the file is what matters, and Download saves it.")
         color: Theme.palette.textTertiary
