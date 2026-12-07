@@ -11,7 +11,7 @@ class BlockchainBackend
     ENUM BlendRole { Unknown=0, Edge=1, Core=2, Inactive=3 }
 
     ENUM ConfigState { ConfigUnknown=0, ConfigOk=1, ConfigStale=2, ConfigUnreadable=3,
-                       ConfigKeystoreMissing=4, ConfigNewer=5 }
+                       ConfigKeystoreMissing=4, ConfigNewer=5, ConfigKeystoreExposed=6 }
 
     PROP(BlockchainStatus status READONLY)
     PROP(BlendRole blendRole READONLY)
@@ -21,7 +21,7 @@ class BlockchainBackend
     PROP(QString generatedUserConfigPath READONLY)
     PROP(ConfigState configState READONLY)
     // Where the node looked for the keystore, while configState is
-    // ConfigKeystoreMissing.
+    // ConfigKeystoreMissing or ConfigKeystoreExposed.
     PROP(QString expectedKeystorePath READONLY)
     // While configState is ConfigNewer: the copy the newer node kept from before
     // it upgraded the file, if it is beside it.

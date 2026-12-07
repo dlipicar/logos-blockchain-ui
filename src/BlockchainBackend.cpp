@@ -52,8 +52,8 @@ const QString BlockchainBackend::MODULES_STATE_MODULE_NAME =
 struct ConfigVerdict {
     QString message;
     BlockchainBackend::ConfigState state = BlockchainBackend::ConfigUnreadable;
-    // The keystore path for ConfigKeystoreMissing; this node's version for
-    // ConfigNewer.
+    // The keystore path for ConfigKeystoreMissing and ConfigKeystoreExposed;
+    // this node's version for ConfigNewer.
     QString path;
 };
 
@@ -81,7 +81,9 @@ void BlockchainBackend::setError(const QString& message)
     if (!verdict.message.isEmpty()) {
         qWarning().noquote() << "BlockchainBackend: -> config rejected:" << verdict.message;
         setConfigState(verdict.state);
-        setExpectedKeystorePath(verdict.state == ConfigKeystoreMissing ? verdict.path : QString());
+        const bool keystoreRefused = verdict.state == ConfigKeystoreMissing
+                                     || verdict.state == ConfigKeystoreExposed;
+        setExpectedKeystorePath(keystoreRefused ? verdict.path : QString());
         // A newer node upgrading this file kept the original as
         // <config>.<version it upgraded from>.bak: a config this one can run.
         QString backup;
@@ -473,6 +475,15 @@ static ConfigVerdict classifyConfigError(const QString& message)
     if (const QRegularExpressionMatch m = noKeystore.match(detail); m.hasMatch()) {
         return {QObject::tr("The keystore for this config is missing: %1").arg(m.captured(1)),
                 BlockchainBackend::ConfigKeystoreMissing, m.captured(1)};
+    }
+
+    // The module restricts keystore.yaml before the node reads it, so this is one
+    // it could not change, or one kept elsewhere (kms.keystore).
+    static const QRegularExpression exposedKeystore(
+        QStringLiteral("^Other users can access keystore (.+) \\(mode [0-7]+\\)"));
+    if (const QRegularExpressionMatch m = exposedKeystore.match(detail); m.hasMatch()) {
+        return {QObject::tr("Other users can access this config's keystore: %1").arg(m.captured(1)),
+                BlockchainBackend::ConfigKeystoreExposed, m.captured(1)};
     }
 
     static const QRegularExpression newer(

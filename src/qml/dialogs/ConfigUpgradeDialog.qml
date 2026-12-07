@@ -11,7 +11,7 @@ import Logos.BlockchainBackend 1.0
 
 import "../controls"
 
-// The refused-config conversation: one dialog with two faces, chosen by
+// The refused-config conversation: one dialog whose face is chosen by
 // `configState` alone.
 //
 //   ConfigStale       the node refused a config older than this release. The
@@ -27,6 +27,10 @@ import "../controls"
 //                     a sound config whose keystore is not where the node
 //                     looks. Putting it back fixes it; Start fresh is a new
 //                     wallet.
+//   ConfigKeystoreExposed
+//                     a sound config whose keystore other users can access.
+//                     Restricting the file fixes it, so Start fresh, which
+//                     would be a new wallet, is not offered.
 //
 // Every other configState leaves it hidden.
 LogosWarningDialog {
@@ -41,7 +45,8 @@ LogosWarningDialog {
 
     // The node's own words for why it refused the config
     property string refusalReason: ""
-    // Where the node looked for the keystore, for ConfigKeystoreMissing.
+    // Where the node looked for the keystore, for ConfigKeystoreMissing and
+    // ConfigKeystoreExposed.
     property string keystorePath: ""
     property string configPath: ""
     // The newer node's pre-upgrade copy, for ConfigNewer; empty if not there.
@@ -63,15 +68,18 @@ LogosWarningDialog {
         readonly property bool unreadable: root.configState === BlockchainBackend.ConfigUnreadable
         readonly property bool keystoreMissing:
             root.configState === BlockchainBackend.ConfigKeystoreMissing
+        readonly property bool keystoreExposed:
+            root.configState === BlockchainBackend.ConfigKeystoreExposed
         readonly property bool newer: root.configState === BlockchainBackend.ConfigNewer
 
         readonly property bool shouldShow:
-            d.stale || d.unreadable || d.keystoreMissing || d.newer
+            d.stale || d.unreadable || d.keystoreMissing || d.keystoreExposed || d.newer
 
         readonly property string heading:
               d.unreadable ? qsTr("This config can't be read")
             : d.newer ? qsTr("This config is from a newer version")
             : d.keystoreMissing ? qsTr("This config's keystore is missing")
+            : d.keystoreExposed ? qsTr("Other users can access this config's keystore")
             : qsTr("This config can't be updated")
 
         readonly property string body:
@@ -95,6 +103,10 @@ LogosWarningDialog {
                      + "saves a copy), copy that file to the path below as keystore.yaml, then "
                      + "Start the node again. Without it, Start fresh creates a new node with "
                      + "a new keystore: a new wallet.")
+            : d.keystoreExposed
+              ? qsTr("The keystore holds this node's keys, so the node won't start while other "
+                     + "users of this computer can access it. Your keys are still there. In a "
+                     + "terminal, run chmod 600 on the file below, then Start the node again.")
             : qsTr("It was written for a release older than the one this version "
                    + "upgrades from, so the node won't start with it. Starting fresh "
                    + "creates a new node in its own folder, with a new keystore — a "
@@ -105,12 +117,13 @@ LogosWarningDialog {
 
         readonly property color accent:
               d.unreadable ? Theme.palette.error
-            : d.keystoreMissing || d.newer ? Theme.palette.warning
+            : d.keystoreMissing || d.keystoreExposed || d.newer ? Theme.palette.warning
             : Theme.palette.primary
 
         readonly property url icon:
-              d.unreadable || d.keystoreMissing || d.newer ? LogosIcons.warning
-                                                           : LogosIcons.info
+              d.unreadable || d.keystoreMissing || d.keystoreExposed || d.newer
+              ? LogosIcons.warning
+              : LogosIcons.info
     }
 
     onConfigStateChanged: d.dismissed = false
@@ -161,7 +174,7 @@ LogosWarningDialog {
         HashRow {
             objectName: "configKeystorePath"
             Layout.fillHeight: false
-            visible: d.keystoreMissing
+            visible: d.keystoreMissing || d.keystoreExposed
             label: qsTr("Keystore")
             labelWidth: 72
             value: root.keystorePath
@@ -179,6 +192,7 @@ LogosWarningDialog {
     rightActions: [
         LogosButton {
             objectName: "configStartFreshButton"
+            visible: !d.keystoreExposed
             variant: LogosButton.Variant.Primary
             text: qsTr("Start fresh")
             onClicked: root.startFreshRequested()

@@ -271,6 +271,8 @@ Rectangle {
             return qsTr("This config can't be read, so the node can't start.")
         if (root.backend.configState === BlockchainBackend.ConfigKeystoreMissing)
             return qsTr("This config's keystore is missing, so the node can't start.")
+        if (root.backend.configState === BlockchainBackend.ConfigKeystoreExposed)
+            return qsTr("Other users can access this config's keystore, so the node can't start.")
         if (root.backend.configState === BlockchainBackend.ConfigNewer)
             return qsTr("This config is from a newer version, so the node can't start.")
         switch (root.backend.status) {
@@ -297,6 +299,7 @@ Rectangle {
             return LogosNotice.Info
         if (root.backend && (root.backend.configState === BlockchainBackend.ConfigUnreadable
                              || root.backend.configState === BlockchainBackend.ConfigKeystoreMissing
+                             || root.backend.configState === BlockchainBackend.ConfigKeystoreExposed
                              || root.backend.configState === BlockchainBackend.ConfigNewer))
             return LogosNotice.Error
         if (root.backend && root.backend.status === BlockchainBackend.Error)
