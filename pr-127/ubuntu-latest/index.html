@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tutorial Execution Report</title>
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<style>
+  :root {
+    --bg: #0d1117; --panel: #161b22; --border: #30363d;
+    --text: #c9d1d9; --muted: #8b949e; --accent: #58a6ff;
+    --pass: #2ea043; --fail: #f85149; --info: #d29922;
+    --code-bg: #0b0f14;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  header {
+    position: sticky; top: 0; z-index: 10; background: var(--panel);
+    border-bottom: 1px solid var(--border); padding: 12px 20px;
+    display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+  }
+  header h1 { font-size: 16px; margin: 0; font-weight: 600; }
+  .pill { padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  .pill.pass { background: rgba(46,160,67,.15); color: var(--pass); }
+  .pill.fail { background: rgba(248,81,73,.15); color: var(--fail); }
+  .pill.skip { background: rgba(210,153,34,.15); color: var(--info); }
+  select { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; }
+  main { max-width: 1600px; margin: 0 auto; padding: 16px; }
+  .tutorial-title { font-size: 20px; font-weight: 700; margin: 24px 0 8px; color: #fff; }
+  .row {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 0;
+    border: 1px solid var(--border); border-radius: 8px; margin: 10px 0; overflow: hidden;
+  }
+  .row.preamble, .row.section { grid-template-columns: 1fr; }
+  .col { padding: 14px 18px; min-width: 0; }
+  .col.left { border-right: 1px solid var(--border); }
+  .row.preamble .col.left, .row.section .col.left { border-right: none; }
+  .col.right { background: var(--panel); }
+  /* A row containing any failed step is tinted red end-to-end so it's
+     impossible to miss when scanning the report. */
+  .row.has-fail { border-color: var(--fail); box-shadow: 0 0 0 1px var(--fail); }
+  .row.has-fail .col.left { background: rgba(248,81,73,.07); border-right-color: var(--fail); }
+  .row.has-fail .col.right { background: rgba(248,81,73,.12); }
+  .col-label { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-bottom: 8px; }
+  .md :first-child { margin-top: 0; }
+  .md h1 { font-size: 22px; } .md h2 { font-size: 18px; } .md h3 { font-size: 15px; }
+  .md pre { background: var(--code-bg); border: 1px solid var(--border); border-radius: 6px; padding: 12px; overflow-x: auto; }
+  .md code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+  .md :not(pre) > code { background: rgba(110,118,129,.2); padding: .15em .4em; border-radius: 4px; }
+  .md table { border-collapse: collapse; margin: 8px 0; }
+  .md th, .md td { border: 1px solid var(--border); padding: 5px 10px; }
+  .md blockquote { border-left: 3px solid var(--border); margin: 8px 0; padding: 2px 12px; color: var(--muted); }
+  .md img { width: 100%; height: auto; border: 1px solid var(--border); border-radius: 6px; }
+  .exec { margin-bottom: 14px; }
+  .exec:last-child { margin-bottom: 0; }
+  .exec-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .badge { font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 4px; }
+  .badge.pass { background: rgba(46,160,67,.15); color: var(--pass); }
+  .badge.fail { background: rgba(248,81,73,.15); color: var(--fail); }
+  .badge.info { background: rgba(210,153,34,.15); color: var(--info); }
+  .badge.not_run { background: var(--bg); color: var(--muted); white-space: nowrap; }
+  .badge.running { background: rgba(248,81,73,.15); color: var(--fail); }
+  .ui-actions { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 12px; }
+  .ui-actions td { padding: 6px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  .ui-actions td:last-child { white-space: nowrap; color: var(--muted); }
+  .kind { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  .note { color: var(--muted); font-size: 12.5px; margin-bottom: 6px; }
+  pre.cmd { background: var(--code-bg); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 6px; padding: 10px 12px; margin: 0 0 6px; overflow-x: auto; white-space: pre-wrap; word-break: break-word; }
+  pre.output { background: #010409; border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; margin: 0; overflow-x: auto; max-height: 360px; overflow-y: auto; color: #b9c1ca; }
+  pre.cmd, pre.output { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; line-height: 1.45; }
+  .empty { color: var(--muted); font-style: italic; font-size: 12.5px; }
+  details summary { cursor: pointer; color: var(--accent); font-size: 12px; margin-bottom: 4px; }
+  /* GitHub-style permalinks: every heading carries a link icon in the left
+     gutter (revealed on hover/focus) that copies a deep link to that section.
+     scroll-margin-top keeps the target clear of the sticky header. */
+  .heading-anchored { position: relative; scroll-margin-top: 76px; }
+  a.anchor {
+    position: absolute; left: -18px; top: 0; width: 16px; height: 1.55em;
+    display: inline-flex; align-items: center; justify-content: center;
+    color: var(--muted); opacity: 0; text-decoration: none;
+    transition: opacity .1s ease-in;
+  }
+  a.anchor svg { width: 14px; height: 14px; display: block; }
+  .heading-anchored:hover > a.anchor, a.anchor:focus { opacity: 1; }
+  a.anchor:hover { color: var(--accent); }
+  .heading-anchored.flash { animation: flash 1.4s ease-out; border-radius: 4px; }
+  @keyframes flash {
+    from { background: rgba(88,166,255,.28); box-shadow: 0 0 0 4px rgba(88,166,255,.28); }
+    to { background: transparent; box-shadow: 0 0 0 4px transparent; }
+  }
+  #toast {
+    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
+    background: var(--panel); border: 1px solid var(--border); color: var(--text);
+    border-radius: 6px; padding: 7px 14px; font-size: 12.5px; z-index: 20;
+    opacity: 0; pointer-events: none; transition: opacity .15s ease-in-out;
+  }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Tutorial Execution Report</h1>
+  <span id="summary"></span>
+  <label style="margin-left:auto; font-size:12px; color:var(--muted)">Tutorial
+    <select id="picker"></select>
+  </label>
+</header>
+<main id="main"></main>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script id="report-data" type="application/json">{"generated_platform": "Linux", "summary": {"failed": 1, "passed": 1, "skipped": 0}, "tutorials": [{"meta": {"name": "Driving the Blockchain UI App Headlessly", "platform": "Linux (ext=so)", "release": "(none)"}, "rows": [{"execs": [], "md": "# Driving the Blockchain UI App Headlessly\n\n`logos-blockchain-ui` is the QML interface for the Logos blockchain node. It is\n**QML-only**: the view drives `blockchain_module` \u2014 and through it the node\nitself \u2014 entirely over the `logos` bridge.\n\nBecause it is built with `logos-module-builder`'s `mkLogosQmlModule`, its flake\nexposes a self-contained standalone app (`apps.default`) that bundles and\nauto-loads the backend module tree. This doc-test launches that app **headless**\n(`QT_QPA_PLATFORM=offscreen`) and drives it through the QML inspector with\n[`logos-qt-mcp`](https://github.com/logos-co/logos-qt-mcp): it walks the\nfirst-run setup wizard, generates a node config from the UI, and reaches the\ndashboard, capturing screenshots along the way.\n\n> This doc-test deliberately **does not start a node**. Starting one means\n> bootstrapping against a live network, which depends on reachable peers running\n> a matching chainsync protocol version \u2014 not something a reproducible test\n> should rely on. For the node lifecycle, see the module's\n> [`blockchain-module-runtime`](https://github.com/logos-blockchain/logos-blockchain-module/blob/master/doctests/blockchain-module-runtime.test.yaml)\n> doc-test, which runs a node with IBD skipped.\n\n**What you'll build:** The `logos-blockchain-ui` standalone app, launched headless and driven through its QML UI to generate a node config and reach the dashboard.\n\n**What you'll learn:**\n\n- How a QML-only Logos UI exposes a runnable standalone app that bundles its backend\n- How to drive a headless Qt/QML app with logos-qt-mcp (wait, click, type, assert)\n- How the setup wizard routes between generating a config and pointing at an existing one\n- How a UI action round-trips into `blockchain_module` over the Logos bridge\n- How to capture screenshots of the running UI for documentation and CI\n\n## Prerequisites\n\n- **Nix** with flakes enabled (see [nixos.org](https://nixos.org/download.html)).\n\n- **A Linux or macOS machine.** The app runs headless via `QT_QPA_PLATFORM=offscreen`, so no display is required."}, {"execs": [], "md": "## Step 1: Build the qt-mcp test driver\n\n[`logos-qt-mcp`](https://github.com/logos-co/logos-qt-mcp) connects to the\nQML inspector port a Logos standalone app opens, and lets a test wait for\ntext, click by label, set fields and take screenshots."}, {"execs": [{"cmd": "nix build 'github:logos-co/logos-qt-mcp' --out-link ./result-mcp", "exit_code": 0, "kind": "run", "note": "", "output": "unpacking 'github:logos-co/logos-qt-mcp/89d1d498d37700ccdc864fe93cd98ec840f95ffb' into the tarball cache...\ncopying path '/nix/store/jc3mfa7ybzh32bkvdj5xiib1vkx8jy6x-source' from 'https://cache.nixos.org'...\nthese 3 derivations will be built:\n  /nix/store/5hihxn65n2d3v5s0hk9h8bwm6csb59d2-qml-mcp-server-1.0.0-npm-deps.drv\n  /nix/store/vy080z96516npsdswp067wnk7kpr1xw3-qml-mcp-server-1.0.0.drv\n  /nix/store/nrmih7kjilsn54az8riak1jwj7xb6y56-logos-qt-mcp.drv\nthese 92 paths will be fetched (221.8 MiB download, 1.2 GiB unpacked):\n  /nix/store/3apspx5fhyb83153axf1b80ifiklgjbh-acl-2.3.2\n  /nix/store/877drgyy4926ps2qfraaxsd49w90bwiz-attr-2.5.2\n  /nix/store/q7sqwn7i6w2b67adw0bmix29pxg85x3w-bash-5.3p3\n  /nix/store/ddx7976jyll30xjbasghv9jailswprcp-bash-interactive-5.3p3\n  /nix/store/c43ry7z24x3jhnjlj4gpay8a4g2p3x1h-binutils-2.44\n  /nix/store/d6h99jhxcpi2b09n3kgw75jx99aslxv2-binutils-2.44-lib\n  /nix/store/l19cddv64i52rhcwahif8sgyrd3mhiqb-binutils-wrapper-2.44\n  /nix/store/scirrfdcp47bhxaaw6n5q9gwlzxd8hcr-brotli-1.1.0-lib\n  /nix/store/x1nn5jrx1im7wmmn1xmpjvyf072s5k75-bzip2-1.0.8\n  /nix/store/6yjb3zdj448rm8qsmpiq3f67kvj5683a-bzip2-1.0.8-bin\n  /nix/store/8ksax0a2mxglr5hlkj2dzl556jx7xqn5-coreutils-9.7\n  /nix/store/g3vj4z918zal30klpdd9papkavis01sh-curl-8.14.1\n  /nix/store/xpdlr2gphdqbnij8cbmca189q29lha7i-die-hook\n  /nix/store/s2fvny566vls74p4qm9v3fdqd741fh3f-diffutils-3.12\n  /nix/store/xxris3l81hc2c8ibx8fcyimwqpvfh2pp-ed-1.21.1\n  /nix/store/7k857h95ra7vwwsay8mz5han65f9n4cq-expand-response-params\n  /nix/store/wdbr9yrvz0vgsii826wlidr48m7rafdf-expat-2.7.1\n  /nix/store/v40ijzz8p2fpk9ihjck3a1ncqaqfmn3c-file-5.45\n  /nix/store/l964krgbp613d5jxga2vy5qdssj7zfzj-findutils-4.10.0\n  /nix/store/03nvbw411p097h6yxjghc33rbcrjfb9d-gawk-5.3.2\n  /nix/store/82kmz7r96navanrc2fgckh2bamiqrgsw-gcc-14.3.0\n  /nix/store/41ym1jm1b7j3rhglk82gwg9jml26z1km-gcc-14.3.0-lib\n  /nix/store/8zm936ys1dkqv2710j0w09r2mk0kj5n9-gcc-14.3.0-libgcc\n  /nix/store/95k9rsn1zsw1yvir8mj824ldhf90i4qw-gcc-wrapper-14.3.0\n  /nix/store/7vsm0dg9hl6cx0jz7q4xi8qkqqbdc52s-gdbm-1.25-lib\n  /nix/store/776irwlgfb65a782cxmyk61pck460fs9-glibc-2.40-66\n  /nix/store/4jxivbjpr86wmsziqlf7iljlwjlxz8bh-glibc-2.40-66-bin\n  /nix/store/gf3wh0x0rzb1dkx0wx1jvmipydwfzzd5-glibc-2.40-66-dev\n  /nix/store/jbi3k3zbljsd340mrkpqwm4q4qm9bbkw-gmp-6.3.0\n  /nix/store/b7pkrm3rv0sydsppr9abs4qsmcm7a4rv-gmp-with-cxx-6.3.0\n  /nix/store/k0190hq0n1n89h6rxkpkbgrqx5vj0mg5-gnu-config-2024-01-01\n  /nix/store/vlckk0vnmawq9wwh7ndkrwxlpv4h29yh-gnugrep-3.12\n  /nix/store/aqdvlkh0jdwkc22hh5vr9sl6qlw5ha74-gnumake-4.4.1\n  /nix/store/pmhkmqy0vxk47r6ndh0azybhf6gs6k25-gnused-4.9\n  /nix/store/8av8pfs7bnyc6hqj764ns4z1fnr9bva1-gnutar-1.35\n  /nix/store/8gsxxh82rf957ffbsk0q9670nhvl5lia-gzip-1.14\n  /nix/store/w24hkb1b9v50r3sgpvmk8kwyi04x7imq-icu4c-76.1\n  /nix/store/083x1zrd8rnrkq1plphxvc2vdzgk8dvj-icu4c-76.1-dev\n  /nix/store/0mi9h8h8k3djr1fih4j77psdcxlsizrv-install-shell-files\n  /nix/store/h9hb4qj3k5gijb365kgqmkib7p2fkqzh-isl-0.20\n  /nix/store/byi56qh6h63rdhfjh4plnyndfcpqx13p-jq-1.8.1\n  /nix/store/7jvwwz45qap70i6asxzcnbshhz88a5sv-jq-1.8.1-bin\n  /nix/store/1vw3n1caad61rdg020qgsil21db98x7j-keyutils-1.6.3-lib\n  /nix/store/jlf1dhlhcn8xk3swlxc9y3a0yrina46w-krb5-1.22.1-lib\n  /nix/store/i6a553gjc2i4r4p54qk5mdy3ybsiydwk-libffi-3.5.1\n  /nix/store/wwqyxsvmg41q5ckfvvv6wa50nwvz9dv4-libidn2-2.3.8\n  /nix/store/5q5z85zacyhr098ixzlqqagd1fzngp6y-libmpc-1.3.1\n  /nix/store/bywdzqksdpfd0kx50k5zvicvkir05s18-libpsl-0.21.5\n  /nix/store/va3w14p49xm87pnmxavk4j3imnqzb03m-libssh2-1.11.1\n  /nix/store/7ndy5820h69n1pgd13viph1qjq6zhhkj-libunistring-1.3\n  /nix/store/c829k68fsf2pz2hd4acar8plin4dn78z-libuv-1.51.0\n  /nix/store/r5sn5xvbjwr9c3xd56wl5ad06f6x1ggb-libuv-1.51.0-dev\n  /nix/store/cl6lxy8k94czd0v02m8db9xahrpzlfz4-linux-headers-6.16\n  /nix/store/bqwmxjkrkmn1kqivq4pr053j68biq4k4-mailcap-2.1.54\n  /nix/store/rc4dwdh0x63gfs7d2gqzbwad70ckmybm-make-shell-wrapper-hook\n  /nix/store/jqxpwk7s4ma2c8nzfcj9n60rryhdfrxd-mpdecimal-4.0.1\n  /nix/store/0wsd373lycsq0g3lav7gpmldw99g0sqf-mpfr-4.2.2\n  /nix/store/6zdgga8jx741p46wmx8xyibwz3x3fps6-ncurses-6.5\n  /nix/store/did4qx8g0fx4kyiyk9imhbbyhdg8mjba-nghttp2-1.66.0-lib\n  /nix/store/r4557ald6zn4dzmvgh8na9vwnwzgrjgc-nodejs-22.19.0\n  /nix/store/a99hiwhamgzds70gxkfnb4cm8i926356-nodejs-22.19.0-dev\n  /nix/store/1x276grqkqal97vbf7xrna218jr2kv84-nodejs-22.19.0-source\n  /nix/store/y348d92q1swi737lmxhrrwyxd92nkynf-nodejs-install-executables\n  /nix/store/841vgv8r7mvwz98g4b8f0zdbxbcjpqbn-nodejs-install-manuals\n  /nix/store/mchaffb0pllxh5dfjang6iyj33alhgn1-npm-build-hook\n  /nix/store/nc7dz1icpzm5lzyaywn17hrrnbsnzk3d-npm-config-hook\n  /nix/store/sxh44mgiha5j1c7as80bjfnbvx6vlcmm-npm-install-hook\n  /nix/store/z6fss9k317dzj5mm8zccs8xlr870zswi-oniguruma-6.9.10-lib\n  /nix/store/gi615r79j260ihhzdkhrg6qva9wfrbyy-openssl-3.5.1\n  /nix/store/nn4b544v4sanvsf22mjiw3qh8mwh6pzh-openssl-3.5.1-bin\n  /nix/store/qqfiw89h8j4pilcyqapldzq5vf0vqgxy-openssl-3.5.1-dev\n  /nix/store/856i1ajaci3kmmp15rifacfz3jvn5l3q-patch-2.8\n  /nix/store/gx2l0rnp3qcnysdddkg9dqnh2mz6w08k-patchelf-0.15.2\n  /nix/store/y667mbdld0s8rmb2i493ldyfh3lsgk1y-pcre2-10.44\n  /nix/store/wjrvsi6i4775w0f5dl9w681ql2fridpp-prefetch-npm-deps-0.1.0\n  /nix/store/v3z4bn1pxsg6699y61x86pvzif41m666-publicsuffix-list-0-unstable-2025-07-22\n  /nix/store/829wb290i87wngxlh404klwxql5v18p4-python3-3.13.7\n  /nix/store/qiir04g2blvd7nzw501v8h44w4qjyzj2-readline-8.3p1\n  /nix/store/8bsyjdxv61ha88hjrpgl6nyfjxfqnphx-sqlite-3.50.2\n  /nix/store/gmwaym3dwkrb9987z8xg4njl2kmm2dvc-sqlite-3.50.2-bin\n  /nix/store/w3ibvzff0yrpg8abrl8n2fxn0d9fpfpc-sqlite-3.50.2-dev\n  /nix/store/8yk6k80h03hz8a6743x53xqlcdpafda8-stdenv-linux\n  /nix/store/jrw7q6v8q74hhv43zgpq7i4jmxj9nwlj-stdenv-linux\n  /nix/store/795l5yj7fa6wqdkknhgja1n46y441qyp-tzdata-2025b\n  /nix/store/jwjq0fjgn7d00kswhaw2m8hbgws5vbi4-update-autotools-gnu-config-scripts-hook\n  /nix/store/qcxrf6hi3afinicfhfi73n3c8y3zlyk0-util-linux-minimal-2.41.1-lib\n  /nix/store/0ja5daq2yay3svg6f48spyfby7pgy5bm-xgcc-14.3.0-libgcc\n  /nix/store/mjszfnqrfid0c9b4dnaydkz43cmg23k7-xz-5.8.1\n  /nix/store/y9kgzp85ykrhd7l691w4djx121qygy68-xz-5.8.1-bin\n  /nix/store/09sifcahf0j1xnw80k9l33jzcs1p2qbw-zlib-1.3.1\n  /nix/store/29mcvdnd9s6sp46cjmqm0pfg4xs56rik-zlib-1.3.1-dev\n  /nix/store/bxn7mqdrckhjkmvy5ynhybmj0lmdlgb4-zstd-1.5.7\ncopying path '/nix/store/k0190hq0n1n89h6rxkpkbgrqx5vj0mg5-gnu-config-2024-01-01' from 'https://cache.nixos.org'...\ncopying path '/nix/store/mchaffb0pllxh5dfjang6iyj33alhgn1-npm-build-hook' from 'https://cache.nixos.org'...\ncopying path '/nix/store/0ja5daq2yay3svg6f48spyfby7pgy5bm-xgcc-14.3.0-libgcc' from 'https://cache.nixos.org'...\ncopying path '/nix/store/8zm936ys1dkqv2710j0w09r2mk0kj5n9-gcc-14.3.0-libgcc' from 'https://cache.nixos.org'...\ncopying path '/nix/store/0mi9h8h8k3djr1fih4j77psdcxlsizrv-install-shell-files' from 'https://cache.nixos.org'...\ncopying path '/nix/store/7ndy5820h69n1pgd13viph1qjq6zhhkj-libunistring-1.3' from 'https://cache.nixos.org'...\ncopying path '/nix/store/bqwmxjkrkmn1kqivq4pr053j68biq4k4-mailcap-2.1.54' from 'https://cache.nixos.org'...\ncopying path '/nix/store/795l5yj7fa6wqdkknhgja1n46y441qyp-tzdata-2025b' from 'https://cache.nixos.org'...\ncopying path '/nix/store/1x276grqkqal97vbf7xrna218jr2kv84-nodejs-22.19.0-source' from 'https://cache.nixos.org'...\ncopying path '/nix/store/xpdlr2gphdqbnij8cbmca189q29lha7i-die-hook' from 'https://cache.nixos.org'...\ncopying path '/nix/store/cl6lxy8k94czd0v02m8db9xahrpzlfz4-linux-headers-6.16' from 'https://cache.nixos.org'...\ncopying path '/nix/store/v3z4bn1pxsg6699y61x86pvzif41m666-publicsuffix-list-0-unstable-2025-07-22' from 'https://cache.nixos.org'...\ncopying path '/nix/store/jwjq0fjgn7d00kswhaw2m8hbgws5vbi4-update-autotools-gnu-config-scripts-hook' from 'https://cache.nixos.org'...\ncopying path '/nix/store/wwqyxsvmg41q5ckfvvv6wa50nwvz9dv4-libidn2-2.3.8' from 'https://cache.nixos.org'...\ncopying path '/nix/store/776irwlgfb65a782cxmyk61pck460fs9-glibc-2.40-66' from 'https://cache.nixos.org'...\ncopying path '/nix/store/877drgyy4926ps2qfraaxsd49w90bwiz-attr-2.5.2' from 'https://cache.nixos.org'...\ncopying path '/nix/store/q7sqwn7i6w2b67adw0bmix29pxg85x3w-bash-5.3p3' from 'https://cache.nixos.org'...\ncopying path '/nix/store/scirrfdcp47bhxaaw6n5q9gwlzxd8hcr-brotli-1.1.0-lib' from 'https://cache.nixos.org'...\ncopying path '/nix/store/wdbr9yrvz0vgsii826wlidr48m7rafdf-expat-2.7.1' from 'https://cache.nixos.org'...\ncopying path '/nix/store/x1nn5jrx1im7wmmn1xmpjvyf072s5k75-bzip2-1.0.8' from 'https://cache.nixos.org'...\ncopying path '/nix/store/xxris3l81hc2c8ibx8fcyimwqpvfh2pp-ed-1.21.1' from 'https://cache.nixos.org'...\ncopying path '/nix/store/7k857h95ra7vwwsay8mz5han65f9n4cq-expand-response-params' from 'https://cache.nixos.org'...\ncopying path '/nix/store/03nvbw411p097h6yxjghc33rbcrjfb9d-gawk-5.3.2' from 'https://cache.nixos.org'...\ncopying path '/nix/store/41ym1jm1b7j3rhglk82gwg9jml26z1km-gcc-14.3.0-lib' from 'https://cache.nixos.org'...\ncopying path '/nix/store/4jxivbjpr86wmsziqlf7iljlwjlxz8bh-glibc-2.40-66-bin' from 'https://cache.nixos.org'...\ncopying path '/nix/store/7vsm0dg9hl6cx0jz7q4xi8qkqqbdc52s-gdbm-1.25-lib' from 'https://cache.nixos.org'...\ncopying path '/nix/store/jbi3k3zbljsd340mrkpqwm4q4qm9bbkw-gmp-6.3.0' from 'https://cache.nixos.org'...\ncopying path '/nix/store/aqdvlkh0jdwkc22hh5vr9sl6qlw5ha74-gnumake-4.4.1' from 'https://cache.nixos.org'...\ncopying path '/nix/store/pmhkmqy0vxk47r6ndh0azybhf6gs6k25-gnused-4.9' from 'https://cache.nixos.org'...\ncopying path '/nix/store/1vw3n1caad61rdg020qgsil21db98x7j-keyutils-1.6.3-lib' from 'https://cache.nixos.org'...\ncopying path '/nix/store/y667mbdld0s8rmb2i493ldyfh3lsgk1y-pcre2-10.44' from 'https://cache.nixos.org'...\ncopying path '/nix/store/09sifcahf0j1xnw80k9l33jzcs1p2qbw-zlib-1.3.1' from 'https://cache.nixos.org'...\ncopying path '/nix/store/mjszfnqrfid0c9b4dnaydkz43cmg23k7-xz-5.8.1' from 'https://cache.nixos.org'...\ncopying path '/nix/store/3apspx5fhyb83153axf1b80ifiklgjbh-acl-2.3.2' from 'https://cache.nixos.org'...\ncopying path '/nix/store/c829k68fsf2pz2hd4acar8plin4dn78z-libuv-1.51.0' from 'https://cache.nixos.org'...\ncopying path '/nix/store/6yjb3zdj448rm8qsmpiq3f67kvj5683a-bzip2-1.0.8-bin' from 'https://cache.nixos.org'...\ncopying path '/nix/store/856i1ajaci3kmmp15rifacfz3jvn5l3q-patch-2.8' from 'https://cache.nixos.org'...\ncopying path '/nix/store/v40ijzz8p2fpk9ihjck3a1ncqaqfmn3c-file-5.45' from 'https://cache.nixos.org'...\ncopying path '/nix/store/29mcvdnd9s6sp46cjmqm0pfg4xs56rik-zlib-1.3.1-dev' from 'https://cache.nixos.org'...\ncopying path '/nix/store/8av8pfs7bnyc6hqj764ns4z1fnr9bva1-gnutar-1.35' from 'https://cache.nixos.org'...\ncopying path '/nix/store/6zdgga8jx741p46wmx8xyibwz3x3fps6-ncurses-6.5' from 'https://cache.nixos.org'...\ncopying path '/nix/store/i6a553gjc2i4r4p54qk5mdy3ybsiydwk-libffi-3.5.1' from 'https://cache.nixos.org'...\ncopying path '/nix/store/gi615r79j260ihhzdkhrg6qva9wfrbyy-openssl-3.5.1' from 'https://cache.nixos.org'...\ncopying path '/nix/store/8bsyjdxv61ha88hjrpgl6nyfjxfqnphx-sqlite-3.50.2' from 'https://cache.nixos.org'...\ncopying path '/nix/store/y9kgzp85ykrhd7l691w4djx121qygy68-xz-5.8.1-bin' from 'https://cache.nixos.org'...\ncopying path '/nix/store/8gsxxh82rf957ffbsk0q9670nhvl5lia-gzip-1.14' from 'https://cache.nixos.org'...\ncopying path '/nix/store/r5sn5xvbjwr9c3xd56wl5ad06f6x1ggb-libuv-1.51.0-dev' from 'https://cache.nixos.org'...\ncopying path '/nix/store/rc4dwdh0x63gfs7d2gqzbwad70ckmybm-make-shell-wrapper-hook' from 'https://cache.nixos.org'...\ncopying path '/nix/store/jqxpwk7s4ma2c8nzfcj9n60rryhdfrxd-mpdecimal-4.0.1' from 'https://cache.nixos.org'...\ncopying path '/nix/store/qcxrf6hi3afinicfhfi73n3c8y3zlyk0-util-linux-minimal-2.41.1-lib' from 'https://cache.nixos.org'...\ncopying path '/nix/store/bywdzqksdpfd0kx50k5zvicvkir05s18-libpsl-0.21.5' from 'https://cache.nixos.org'...\ncopying path '/nix/store/h9hb4qj3k5gijb365kgqmkib7p2fkqzh-isl-0.20' from 'https://cache.nixos.org'...\ncopying path '/nix/store/d6h99jhxcpi2b09n3kgw75jx99aslxv2-binutils-2.44-lib' from 'https://cache.nixos.org'...\ncopying path '/nix/store/z6fss9k317dzj5mm8zccs8xlr870zswi-oniguruma-6.9.10-lib' from 'https://cache.nixos.org'...\ncopying path '/nix/store/0wsd373lycsq0g3lav7gpmldw99g0sqf-mpfr-4.2.2' from 'https://cache.nixos.org'...\ncopying path '/nix/store/gmwaym3dwkrb9987z8xg4njl2kmm2dvc-sqlite-3.50.2-bin' from 'https://cache.nixos.org'...\ncopying path '/nix/store/did4qx8g0fx4kyiyk9imhbbyhdg8mjba-nghttp2-1.66.0-lib' from 'https://cache.nixos.org'...\ncopying path '/nix/store/vlckk0vnmawq9wwh7ndkrwxlpv4h29yh-gnugrep-3.12' from 'https://cache.nixos.org'...\ncopying path '/nix/store/gf3wh0x0rzb1dkx0wx1jvmipydwfzzd5-glibc-2.40-66-dev' from 'https://cache.nixos.org'...\ncopying path '/nix/store/byi56qh6h63rdhfjh4plnyndfcpqx13p-jq-1.8.1' from 'https://cache.nixos.org'...\ncopying path '/nix/store/5q5z85zacyhr098ixzlqqagd1fzngp6y-libmpc-1.3.1' from 'https://cache.nixos.org'...\ncopying path '/nix/store/7jvwwz45qap70i6asxzcnbshhz88a5sv-jq-1.8.1-bin' from 'https://cache.nixos.org'...\ncopying path '/nix/store/w3ibvzff0yrpg8abrl8n2fxn0d9fpfpc-sqlite-3.50.2-dev' from 'https://cache.nixos.org'...\ncopying path '/nix/store/841vgv8r7mvwz98g4b8f0zdbxbcjpqbn-nodejs-install-manuals' from 'https://cache.nixos.org'...\ncopying path '/nix/store/c43ry7z24x3jhnjlj4gpay8a4g2p3x1h-binutils-2.44' from 'https://cache.nixos.org'...\ncopying path '/nix/store/82kmz7r96navanrc2fgckh2bamiqrgsw-gcc-14.3.0' from 'https://cache.nixos.org'...\ncopying path '/nix/store/b7pkrm3rv0sydsppr9abs4qsmcm7a4rv-gmp-with-cxx-6.3.0' from 'https://cache.nixos.org'...\ncopying path '/nix/store/w24hkb1b9v50r3sgpvmk8kwyi04x7imq-icu4c-76.1' from 'https://cache.nixos.org'...\ncopying path '/nix/store/bxn7mqdrckhjkmvy5ynhybmj0lmdlgb4-zstd-1.5.7' from 'https://cache.nixos.org'...\ncopying path '/nix/store/gx2l0rnp3qcnysdddkg9dqnh2mz6w08k-patchelf-0.15.2' from 'https://cache.nixos.org'...\ncopying path '/nix/store/qiir04g2blvd7nzw501v8h44w4qjyzj2-readline-8.3p1' from 'https://cache.nixos.org'...\ncopying path '/nix/store/jlf1dhlhcn8xk3swlxc9y3a0yrina46w-krb5-1.22.1-lib' from 'https://cache.nixos.org'...\ncopying path '/nix/store/nn4b544v4sanvsf22mjiw3qh8mwh6pzh-openssl-3.5.1-bin' from 'https://cache.nixos.org'...\ncopying path '/nix/store/va3w14p49xm87pnmxavk4j3imnqzb03m-libssh2-1.11.1' from 'https://cache.nixos.org'...\ncopying path '/nix/store/8ksax0a2mxglr5hlkj2dzl556jx7xqn5-coreutils-9.7' from 'https://cache.nixos.org'...\ncopying path '/nix/store/829wb290i87wngxlh404klwxql5v18p4-python3-3.13.7' from 'https://cache.nixos.org'...\ncopying path '/nix/store/ddx7976jyll30xjbasghv9jailswprcp-bash-interactive-5.3p3' from 'https://cache.nixos.org'...\ncopying path '/nix/store/qqfiw89h8j4pilcyqapldzq5vf0vqgxy-openssl-3.5.1-dev' from 'https://cache.nixos.org'...\ncopying path '/nix/store/s2fvny566vls74p4qm9v3fdqd741fh3f-diffutils-3.12' from 'https://cache.nixos.org'...\ncopying path '/nix/store/l964krgbp613d5jxga2vy5qdssj7zfzj-findutils-4.10.0' from 'https://cache.nixos.org'...\ncopying path '/nix/store/g3vj4z918zal30klpdd9papkavis01sh-curl-8.14.1' from 'https://cache.nixos.org'...\ncopying path '/nix/store/8yk6k80h03hz8a6743x53xqlcdpafda8-stdenv-linux' from 'https://cache.nixos.org'...\ncopying path '/nix/store/wjrvsi6i4775w0f5dl9w681ql2fridpp-prefetch-npm-deps-0.1.0' from 'https://cache.nixos.org'...\nbuilding '/nix/store/5hihxn65n2d3v5s0hk9h8bwm6csb59d2-qml-mcp-server-1.0.0-npm-deps.drv'...\ncopying path '/nix/store/l19cddv64i52rhcwahif8sgyrd3mhiqb-binutils-wrapper-2.44' from 'https://cache.nixos.org'...\ncopying path '/nix/store/083x1zrd8rnrkq1plphxvc2vdzgk8dvj-icu4c-76.1-dev' from 'https://cache.nixos.org'...\ncopying path '/nix/store/r4557ald6zn4dzmvgh8na9vwnwzgrjgc-nodejs-22.19.0' from 'https://cache.nixos.org'...\ncopying path '/nix/store/a99hiwhamgzds70gxkfnb4cm8i926356-nodejs-22.19.0-dev' from 'https://cache.nixos.org'...\ncopying path '/nix/store/y348d92q1swi737lmxhrrwyxd92nkynf-nodejs-install-executables' from 'https://cache.nixos.org'...\ncopying path '/nix/store/sxh44mgiha5j1c7as80bjfnbvx6vlcmm-npm-install-hook' from 'https://cache.nixos.org'...\ncopying path '/nix/store/95k9rsn1zsw1yvir8mj824ldhf90i4qw-gcc-wrapper-14.3.0' from 'https://cache.nixos.org'...\ncopying path '/nix/store/jrw7q6v8q74hhv43zgpq7i4jmxj9nwlj-stdenv-linux' from 'https://cache.nixos.org'...\ncopying path '/nix/store/nc7dz1icpzm5lzyaywn17hrrnbsnzk3d-npm-config-hook' from 'https://cache.nixos.org'...\nbuilding '/nix/store/vy080z96516npsdswp067wnk7kpr1xw3-qml-mcp-server-1.0.0.drv'...\nbuilding '/nix/store/nrmih7kjilsn54az8riak1jwj7xb6y56-logos-qt-mcp.drv'...\n", "status": "pass"}], "md": "### 1.1 Build it\n\n```bash\nnix build 'github:logos-co/logos-qt-mcp' --out-link ./result-mcp\n```"}, {"execs": [], "md": "## Step 2: Launch the app and walk the UI\n\nThe standalone app bundles the UI plugin together with `blockchain_module`\nand the native node library it links, so the first launch builds a lot \u2014\nhence the generous timeouts.\n\nOn first run the app opens on the **setup wizard's welcome screen**: a node\nneeds a config before it can start, and the welcome screen is where you\nchoose how to get one."}, {"execs": [{"actions": [{"description": "The app has loaded: wait for ['Rewards', 'Explorer', 'Mining']", "duration_ms": 60513, "error": "Expected texts not found: [\"Rewards\",\"Explorer\",\"Mining\"]", "index": 1, "status": "fail"}, {"description": "Open the Settings tab: click objectName='tabSettings'", "index": 2, "status": "not_run"}, {"description": "Go back into setup: click objectName='startNewNodeButton'", "index": 3, "status": "not_run"}, {"description": "Welcome screen is shown: wait for ['Blockchain Node', 'Set up your node']", "index": 4, "status": "not_run"}, {"description": "Enter the setup stepper: click objectName='advancedSetupButton'", "index": 5, "status": "not_run"}, {"description": "Step 1 asks where the config comes from: wait for ['Set up your node', '1. Setup', 'How do you want to start?']", "index": 6, "status": "not_run"}, {"description": "Step 1 offers the two routes: wait for ['Generate a new node', 'Use an existing config']", "index": 7, "status": "not_run"}, {"description": "Choose to generate: click objectName='setupGenerateCard'", "index": 8, "status": "not_run"}, {"description": "Continue to the network step: click objectName='onboardingAdvanceButton'", "index": 9, "status": "not_run"}, {"description": "Step 2 is network and peers only: wait for ['Network', '2. Network', 'Default (public testnet)', 'Custom deployment file', 'Bootstrap peers']", "index": 10, "status": "not_run"}, {"description": "Enter a bootstrap peer: set objectName='networkPeersField' to '/ip4/203.0.113.10/udp/3000/quic-v1/p2p/12D3KooWh82pJGF9p7kpzb6eU326EFZf2cDnimbTFVeJtx1qtBmU'", "index": 11, "status": "not_run"}, {"description": "Generate the config: click objectName='onboardingAdvanceButton'", "index": 12, "status": "not_run"}, {"description": "Generate succeeded and routed to the keys step: wait for ['Back up your keys', '3. Keys', 'Download keystore.yaml', \"I've backed up my keys somewhere safe\"]", "index": 13, "status": "not_run"}, {"description": "Acknowledge the keys are saved: click objectName='keysAcknowledgeCheckbox'", "index": 14, "status": "not_run"}, {"description": "Continue to the mining step: click objectName='onboardingAdvanceButton'", "index": 15, "status": "not_run"}, {"description": "Step 4 is one toggle: wait for ['Fund your node', '4. Fund', 'Claim mined rewards automatically']", "index": 16, "status": "not_run"}, {"description": "Save the mining settings: click objectName='onboardingAdvanceButton'", "index": 17, "status": "not_run"}, {"description": "Finish setup: click objectName='onboardingAdvanceButton'", "index": 18, "status": "not_run"}, {"description": "Finishing setup starts the node: wait for ['Aged', 'Proposing']", "index": 19, "status": "not_run"}, {"description": "Every section is reachable while the node comes up: wait for ['Node', 'Rewards', 'Explorer', 'Wallet', 'Mining', 'Settings']", "index": 20, "status": "not_run"}, {"description": "Rewards opens and explains itself: click objectName='tabRewards'", "index": 21, "status": "not_run"}, {"description": "Rewards says why it is empty: wait for ['Vouchers', 'Ready to claim', 'Awaiting payout', 'History']", "index": 22, "status": "not_run"}, {"description": "Mining opens: click objectName='tabMining'", "index": 23, "status": "not_run"}, {"description": "Mining shows tickets and its own history: wait for ['Tickets', 'Ready to claim', 'Awaiting payout', 'History']", "index": 24, "status": "not_run"}, {"description": "Wallet opens: click objectName='tabWallet'", "index": 25, "status": "not_run"}, {"description": "Wallet holds three sections behind one tab: wait for ['Accounts', 'Transfer', 'Channel Deposit']", "index": 26, "status": "not_run"}, {"description": "Explorer opens: click objectName='tabExplorer'", "index": 27, "status": "not_run"}, {"description": "Explorer renders its lookup and block table: wait for ['Search a block id or transaction hash']", "index": 28, "status": "not_run"}, {"description": "Back to Settings: click objectName='tabSettings'", "index": 29, "status": "not_run"}, {"description": "Settings renders without a node at all: wait for ['Node', 'Back up your keys', 'Mining', 'Reset the database', 'User Config', 'Deployment Config']", "index": 30, "status": "not_run"}], "cmd": "nix run github:logos-blockchain/logos-blockchain-ui/476029a0090681f2fd0dee73203ee76d3bb40bd0 --no-write-lock-file -- --height 1000", "kind": "ui_test", "note": "UI tests failed or did not complete all actions", "output": "\nRunning 1 test(s)...\n\n  \u001b[31m\u2717\u001b[0m Driving the Blockchain UI App Headlessly: Launch and drive the app\n    Expected texts not found: [\"Rewards\",\"Explorer\",\"Mining\"]\n\n0 passed, 1 failed\n\n\n\n--- app log ---\n: returning RemoteLogosObject for: \"capability_module\"\n[LogosObject] Created RemoteLogosObject wrapping QRemoteObjectReplica 184297968\n[LogosObject] Destroying RemoteLogosObject 0\n[2026-12-07 14:18:27.163] [info] [logos] Module loaded: blockchain_module\nRemoteTransportConnection: Connecting to registry: \"local:logos_blockchain_module_b2b3221eda5d\" at \"14:18:27.164\"\nRemoteTransportConnection: Registry connect attempt started (no peer contact yet): \"local:logos_blockchain_module_b2b3221eda5d\"\nRemoteTransportConnection: Connecting to registry: \"local:logos_capability_module_b2b3221eda5d\" at \"14:18:27.164\"\nRemoteTransportConnection: Registry connect attempt started (no peer contact yet): \"local:logos_capability_module_b2b3221eda5d\"\n[LogosObject] Created RemoteLogosObject wrapping QRemoteObjectReplica 200464272\n[2026-12-07 14:18:27.164] [error] [logos] Refusing to load module blockchain_ui_backend: dependency blockchain_module is out of range: requires >=0.4.0, installed 0.0.0\n[2026-12-07 14:18:27.164] [warning] [logos] Failed to load module: blockchain_ui_backend\nFailed to load core dependency \"blockchain_ui_backend\" for \"blockchain_ui\"\nFailed to load UI module blockchain_ui :\n Failed to load core dependencies for blockchain_ui\n[2026-12-07 14:18:27.170] [warning] [logos] Cannot unload module (not loaded): blockchain_ui_backend\n[QmlInspector] Client connected from \"::1\"\n[QmlInspector] Client disconnected\n[QmlInspector] Client connected from \"::1\"\n[QmlInspector] Client disconnected", "runner_cmd": "node \"/tmp/doctest-test-31kf9p55/ui-test.mjs\" --verbose", "status": "fail"}], "md": "### 2.1 Launch and drive the app\n\n```bash\nnix run github:logos-blockchain/logos-blockchain-ui/476029a0090681f2fd0dee73203ee76d3bb40bd0 --no-write-lock-file -- --height 1000\n```\n\nThe landing screen: the shared onboarding photo over the app's\nname and its entry points. It is deliberately not step 1 of\nanything \u2014 a first screen that already looks like step 1 of 5\nhas spent the user's patience before asking them anything.\n\nIt shows **one** button here, not two. **Quick start** appears\nonly when the module's `metadata.json` lists at least one\nentry under `bootstrap_peers`: quick start has no screen on which to ask for\npeers, and `generate_user_config` writes exactly the list it is\nhanded, so with none configured the only node it could produce\nis one that never finds the chain. With peers configured the\nscreen offers **Quick start** and **Advanced**; without them the\nsingle remaining route reads **Set up your node**, because\nthere is nothing for it to be advanced relative to.\n\n![Welcome screen is shown](images/blockchain-ui-welcome.png)\n\nThe stepper pins its chrome and its Back/Continue footer, and\nscrolls only the step content between them \u2014 a wizard whose\nBack button can be scrolled off the bottom of a short window is\na wizard you can get stuck in.\n\n![Step 1 asks where the config comes from](images/blockchain-ui-setup-step1.png)\n\nOne decision per screen, and this is the one that decides how\nmany screens follow. Generating writes a fresh config and\nkeystore and walks all five steps.\n\nBringing your own ends the wizard here: the primary button\nbecomes **Start node**. Every remaining step asks about\nsomething that config already answers \u2014 its network settings\nand its `pow` section are written, and its keystore is one the\noperator already has, because they carried the files here.\nAsking would mean either ignoring the answers or rewriting a\nfile we were only pointed at.\n\nTwo questions, and nothing else. Ports, NAT, external address\nand storage paths are not on this screen at all: every one has\na working default, none is a decision a first-time operator is\nequipped to make, and the config file still holds them all.\n\nBootstrap peers are written into the config exactly as entered\n\u2014 an empty list is an empty list, not a fallback to the\ndeployment's own peers.\n\n![Step 2 is network and peers only](images/blockchain-ui-setup-network.png)\n\nReaching this step *is* the assertion: the wizard only advances\nwhen `generate_user_config` returns success, so arriving here\nproves the round-trip into `blockchain_module` worked.\n\nThis is the one step that refuses to be skipped. Generating a\nconfig also generated every key the node will ever use, nothing\ncan reissue them, and this is the single point in the flow where\na user can lose something irreplaceable by clicking past it \u2014 so\n**Continue** stays disabled until the checkbox is ticked.\n\nThe keystore is found beside the config, which is why it is\noffered here at all: it exists from the moment the config is\nwritten, long before the node has run.\n\n![Generate succeeded and routed to the keys step](images/blockchain-ui-setup-keys.png)\n\nThe node reads its whole `pow` section once, when its PoW\nservice starts, so this is the last moment before the first\nstart when any of it can be set without a restart \u2014 which is the\nonly reason it is in the wizard at all.\n\nOne toggle carries the step. The full form \u2014 threads, tickets\nper block, claim period, auto-claim targets \u2014 is behind\n**Mining settings**, because its defaults are what a desktop\nnode wants.\n\n![Step 4 is one toggle](images/blockchain-ui-setup-mining.png)\n\nFinishing setup starts the node: the flow ends on the dashboard\nwith the node already coming up, rather than leaving the\noperator one more button away from it.\n\nThe dashboard opens on a full-width status hero whose headline\n*is* the state \u2014 **Starting**, then **Online** once it follows\nthe chain. The line beside the headline carries the node's own\nexplanation when something goes wrong, so a failed start shows a\nreal cause rather than a generic error. Underneath it runs the\nlifecycle lane (**Started \u2192 Online \u2192 Funded \u2192 Aged \u2192\nProposing**), which lights up one stage at a time as the node\ncomes up.\n\n![Finishing setup starts the node](images/blockchain-ui-node.png)\n\nNavigation is a tab bar under the node header, one tab per\nsection. Every tab is open before the node is online: a section\nthat cannot answer yet says why, rather than being unreachable.\nEach one carries the same banner \u2014 \"The node is starting\u2026\", \"The\nnode is still catching up\", or \"Start the node from the Node\ntab\" once it is stopped \u2014 so the reason is specific rather than\na disabled tab the user has to guess at. The actions inside stay\ndisabled until the node can serve them.\n\nThis doc-test still stops here, because what the sections would\n*show* needs a node bootstrapped against a live network.\n\n**Explorer** is one section holding both halves of reading the\nchain: a lookup by block id or transaction hash on top, and under\nit the table of blocks this node has seen. A lookup replaces the\ntable until it is cleared. The table needs no node, which is why\nthe tab stays open here; the lookup does, and says so in place.\n\n**Wallet** is likewise one section rather than three: a left menu\npicks between Accounts, Transfer and Channel Deposit, which share\nthe same account list. Without a node each states why it cannot\nanswer instead of presenting a form that would fail on submit.\n\nEverything up to this point \u2014 the welcome screen, the five setup\nsteps, the round-trip into `blockchain_module`, and the node\nview \u2014 needs no network at all, which is what makes it\nreproducible.\n\n![Every section is reachable while the node comes up](images/blockchain-ui-nav.png)\n\nLeader rewards. The two tiles are the pipeline \u2014 vouchers the\nwallet can claim, and claims on their way to being paid \u2014\nover the history of what has settled. Until the node is online\nall three read empty, and the banner names the reason rather\nthan leaving a page of dashes to interpret.\n\n![Rewards says why it is empty](images/blockchain-ui-rewards-empty.png)\n\nProof-of-work, laid out like Rewards: tickets waiting, claims in\nflight, and what mining has actually paid. The two tabs share\none claim ledger and one delegate \u2014 the difference is only which\nkind of claim each is scoped to.\n\n![Mining shows tickets and its own history](images/blockchain-ui-mining-empty.png)\n\nOne tab, three sections picked from the left menu. All three\nshare the same account list, so all three are equally empty\nuntil the node is online \u2014 and each says so rather than\noffering a form that would fail on submit.\n\n![Wallet holds three sections behind one tab](images/blockchain-ui-wallet-empty.png)\n\nThe lookup is always on top; the block table underneath is the\nresting state. Both need a node \u2014 the lookup to answer, the\ntable to have anything to list \u2014 and each says so in its own\nplace rather than through one banner for the page.\n\n![Explorer renders its lookup and block table](images/blockchain-ui-explorer-empty.png)\n\nSettings is the one section that needs no node in any state: it\nedits files on disk, which is what you do *before* starting one.\nThat is why it carries no banner while every other tab does.\n\n![Settings renders without a node at all](images/blockchain-ui-settings.png)"}, {"execs": [], "md": "## What this does not cover\n\nThis doc-test stops at the node view, because everything past it is gated\non a running node:\n\n- **Sections are reachable but have nothing to show**: every tab opens\n  without a node, and each says why it cannot answer. What they would\n  display \u2014 balances, vouchers, tickets, claim history \u2014 needs a running\n  node, so only the empty states are exercised here. Settings is the\n  exception: it edits config files on disk and needs no node at all.\n- **Bootstrapping and syncing** need reachable peers speaking a matching\n  chainsync protocol version. When they do not match the node fails Initial\n  Block Download with `AllPeersFailed` \u2014 a real failure, but driven by\n  network state rather than by this repository.\n- **Balances and transactions** need a chain that is progressing.\n\nNote the generate form has no `skip_ibd` control, so a config produced\nthrough the UI always carries bootstrap peers. That is the single change\nthat would unlock a UI end-to-end doc-test: expose `skip_ibd` in the form\n(the module already accepts it), and the UI could start a peerless node the\nsame way the module's\n[`blockchain-module-runtime`](https://github.com/logos-blockchain/logos-blockchain-module/blob/master/doctests/blockchain-module-runtime.test.yaml)\ndoc-test does \u2014 at which point the operation panels become reachable and\nassertable.\n\nNavigation here goes through `objectName` handles (`onboardingView`,\n`onboardingAdvanceButton`, the per-step cards) rather than by clicking\ncaptions. That is deliberate: the wizard's primary button is one control\nwhose caption changes per step, so addressing it by text would mean a\ndifferent selector on every screen \u2014 and the step cards repeat words the\nbody copy also uses."}]}], "version": 1}</script>
+<script>
+  const DATA = JSON.parse(document.getElementById("report-data").textContent);
+  if (window.marked) { marked.setOptions({ gfm: true, breaks: false }); }
+  const mdToHtml = (s) => window.marked ? marked.parse(s || "") : ("<pre>" + (s || "") + "</pre>");
+
+  const sum = DATA.summary;
+  document.getElementById("summary").innerHTML =
+    `<span class="pill pass">${sum.passed} passed</span> ` +
+    (sum.failed ? `<span class="pill fail">${sum.failed} failed</span> ` : "") +
+    (sum.skipped ? `<span class="pill skip">${sum.skipped} skipped</span>` : "");
+
+  const picker = document.getElementById("picker");
+  DATA.tutorials.forEach((t, i) => {
+    const o = document.createElement("option");
+    o.value = i; o.textContent = t.meta.name; picker.appendChild(o);
+  });
+
+  function execHtml(e) {
+    const badge = `<span class="badge ${e.status}">${e.status.toUpperCase()}</span>`;
+    const kind = `<span class="kind">${e.kind}${e.platform ? " · " + e.platform : ""}${e.exit_code !== undefined ? " · exit " + e.exit_code : ""}</span>`;
+    let h = `<div class="exec"><div class="exec-head">${badge}${kind}</div>`;
+    if (e.note) h += `<div class="note">${escapeHtml(e.note)}</div>`;
+    if (e.cmd) h += `<pre class="cmd">${escapeHtml(e.cmd)}</pre>`;
+    if (e.runner_cmd) h += `<pre class="cmd">${escapeHtml(e.runner_cmd)}</pre>`;
+    if (e.actions) {
+      const passed = e.actions.filter(a => a.status === "pass").length;
+      h += `<div class="kind">UI actions: ${passed}/${e.actions.length} passed</div>`;
+      h += `<table class="ui-actions"><tbody>`;
+      for (const a of e.actions) {
+        const label = a.status === "not_run" ? "NOT RUN" :
+          a.status === "running" ? "INTERRUPTED" : a.status.toUpperCase();
+        h += `<tr><td>${a.index}</td><td><span class="badge ${a.status}">${label}</span></td>`;
+        h += `<td>${escapeHtml(a.description)}`;
+        if (a.error) h += `<div class="note">${escapeHtml(a.error)}</div>`;
+        h += `</td><td>${a.duration_ms !== undefined ? a.duration_ms + " ms" : ""}</td></tr>`;
+      }
+      h += `</tbody></table>`;
+    }
+    const out = (e.output || "").trim();
+    if (out) {
+      const long = out.split("\n").length > 12;
+      if (long) {
+        h += `<details><summary>output (${out.split("\n").length} lines)</summary><pre class="output">${escapeHtml(out)}</pre></details>`;
+      } else {
+        h += `<pre class="output">${escapeHtml(out)}</pre>`;
+      }
+    }
+    h += `</div>`;
+    return h;
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+  }
+
+  function render(idx) {
+    const t = DATA.tutorials[idx];
+    const main = document.getElementById("main");
+    main.innerHTML = "";
+    const h = document.createElement("div");
+    h.className = "tutorial-title";
+    h.textContent = t.meta.name + "  —  " + t.meta.platform;
+    main.appendChild(h);
+
+    t.rows.forEach(row => {
+      const isStructural = row.execs.length === 0 &&
+        (/^#\s|^##\s/.test(row.md.trim()));
+      const div = document.createElement("div");
+      const hasExec = row.execs.length > 0;
+      const hasFail = row.execs.some(e => e.status === "fail");
+      div.className = "row" + (hasExec ? "" : (isStructural ? " section" : " preamble")) +
+        (hasFail ? " has-fail" : "");
+
+      const left = document.createElement("div");
+      left.className = "col left";
+      left.innerHTML = `<div class="md">${mdToHtml(row.md)}</div>`;
+      div.appendChild(left);
+
+      if (hasExec || !isStructural) {
+        const right = document.createElement("div");
+        right.className = "col right";
+        if (hasExec) {
+          right.innerHTML = `<div class="col-label">Executed</div>` +
+            row.execs.map(execHtml).join("");
+        } else {
+          right.innerHTML = `<div class="col-label">Executed</div>` +
+            `<div class="empty">No commands run for this step.</div>`;
+        }
+        div.appendChild(right);
+      }
+      main.appendChild(div);
+    });
+
+    addAnchors(main, slug(t.meta.name));
+  }
+
+  function slug(s) {
+    return String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  }
+
+  // Octicon "link" — the same glyph GitHub puts next to markdown headings.
+  const LINK_ICON =
+    '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d=' +
+    '"M7.775 3.275a.75.75 0 0 0 1.06 1.06l1.25-1.25a2 2 0 1 1 2.83 2.83l-2.5 2.5a2 2 0 0 1-2.83 0 ' +
+    '.75.75 0 0 0-1.06 1.06 3.5 3.5 0 0 0 4.95 0l2.5-2.5a3.5 3.5 0 0 0-4.95-4.95l-1.25 1.25Zm-4.69 ' +
+    '9.64a2 2 0 0 1 0-2.83l2.5-2.5a2 2 0 0 1 2.83 0 .75.75 0 0 0 1.06-1.06 3.5 3.5 0 0 0-4.95 0l-2.5 ' +
+    '2.5a3.5 3.5 0 0 0 4.95 4.95l1.25-1.25a.75.75 0 0 0-1.06-1.06l-1.25 1.25a2 2 0 0 1-2.83 0Z"></path></svg>';
+
+  // Give every heading a stable slug id (deduplicated the way GitHub does, with
+  // -1/-2 suffixes) and a permalink whose href is "#<tutorial>/<heading>".
+  function addAnchors(container, tutSlug) {
+    const used = new Map();
+    const nodes = container.querySelectorAll(
+      ".tutorial-title, .md h1, .md h2, .md h3, .md h4, .md h5, .md h6"
+    );
+    nodes.forEach(node => {
+      const text = node.textContent.trim();
+      const isTitle = node.classList.contains("tutorial-title");
+      let href = "#" + tutSlug;
+      if (!isTitle) {
+        const base = slug(text) || "section";
+        const n = (used.get(base) || 0) + 1;
+        used.set(base, n);
+        node.id = n > 1 ? base + "-" + n : base;
+        href += "/" + node.id;
+      }
+      node.classList.add("heading-anchored");
+      const a = document.createElement("a");
+      a.className = "anchor";
+      a.href = href;
+      a.title = "Copy link to this section";
+      a.setAttribute("aria-label", "Permalink: " + text);
+      a.innerHTML = LINK_ICON;
+      node.insertBefore(a, node.firstChild);
+    });
+  }
+
+  let toastTimer = null;
+  function toast(msg) {
+    const el = document.getElementById("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 1600);
+  }
+
+  // navigator.clipboard needs a secure context; reports are often opened over
+  // file://, so fall back to the old execCommand path there.
+  function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(
+        () => toast("Link copied"),
+        () => toast(text)
+      );
+      return;
+    }
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+    document.body.removeChild(ta);
+    toast(ok ? "Link copied" : text);
+  }
+
+  function scrollToId(id) {
+    if (!id) { window.scrollTo(0, 0); return; }
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.scrollIntoView({ block: "start" });
+    el.classList.remove("flash");
+    void el.offsetWidth;  // restart the animation on a repeat click
+    el.classList.add("flash");
+  }
+
+  document.addEventListener("click", ev => {
+    const a = ev.target.closest && ev.target.closest("a.anchor");
+    if (!a) return;
+    ev.preventDefault();
+    const href = a.getAttribute("href");
+    copyText(location.href.split("#")[0] + href);
+    if (location.hash === href) scrollToId(a.parentNode.id);
+    else location.hash = href;  // hashchange scrolls
+  });
+
+  // "#<tutorial>" (name, slug, or index) optionally followed by "/<heading>".
+  function parseHash() {
+    const raw = decodeURIComponent(location.hash.replace(/^#/, ""));
+    if (!raw) return { idx: 0, frag: "" };
+    const cut = raw.indexOf("/");
+    const tut = cut >= 0 ? raw.slice(0, cut) : raw;
+    const frag = cut >= 0 ? raw.slice(cut + 1) : "";
+    if (/^\d+$/.test(tut) && +tut < DATA.tutorials.length) return { idx: +tut, frag };
+    const i = DATA.tutorials.findIndex(
+      t => slug(t.meta.name) === tut || t.meta.name === tut
+    );
+    if (i >= 0) return { idx: i, frag };
+    // No tutorial matched: treat a bare hash as a heading in the current one.
+    return { idx: currentIdx >= 0 ? currentIdx : 0, frag: cut >= 0 ? frag : raw };
+  }
+
+  let currentIdx = -1;
+  function show(idx, frag) {
+    if (idx !== currentIdx) {
+      picker.value = idx;
+      render(idx);
+      currentIdx = idx;
+    }
+    if (frag) requestAnimationFrame(() => scrollToId(frag));
+  }
+  picker.addEventListener("change", () => {
+    location.hash = slug(DATA.tutorials[+picker.value].meta.name);
+    show(+picker.value);
+  });
+  window.addEventListener("hashchange", () => {
+    const h = parseHash();
+    show(h.idx, h.frag);
+  });
+  const initial = parseHash();
+  show(initial.idx, initial.frag);
+  // Inlined screenshots have no intrinsic size until decoded, so the first
+  // scroll can land short; re-anchor once everything has loaded.
+  if (initial.frag) {
+    window.addEventListener("load", () => scrollToId(initial.frag), { once: true });
+  }
+</script>
+</body>
+</html>
