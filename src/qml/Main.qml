@@ -71,10 +71,23 @@ Item {
         root.statusBanner = msg
     }
 
+    function formatErr(err) {
+        if (!err) return "unknown error"
+        if (typeof err === "string") return err
+        const f = err.failure || err.error || err
+        if (typeof f === "string") return f
+        const msg = (f && (f.detail || f.message || f.reason || f.code)) || (err.detail || err.message || err.reason || err.code)
+        if (msg) return String(msg)
+        try {
+            const j = JSON.stringify(err)
+            if (j && j !== "{}") return j
+        } catch (e) {}
+        return "request failed"
+    }
+
     function notifyErr(prefix, err) {
         root.statusIsError = true
-        const detail = err && (err.detail || err.message || err.code) ? (err.detail || err.message || err.code) : String(err || "unknown error")
-        root.statusBanner = prefix + ": " + detail
+        root.statusBanner = prefix + ": " + root.formatErr(err)
     }
 
     Connections {

@@ -90,6 +90,7 @@ private:
     std::uint64_t timeout_ms_;
     std::atomic<bool> closed_{false};
 
+    std::mutex route_open_mu_;
     std::mutex route_mu_;
     std::optional<::logos::sdk::Route> route_;
     std::shared_ptr<std::atomic<bool>> route_alive_;

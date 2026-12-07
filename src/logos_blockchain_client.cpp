@@ -230,6 +230,17 @@ Result<Route> LogosBlockchainClient::ensure_route() {
         }
     }
 
+    std::lock_guard<std::mutex> open_lock(route_open_mu_);
+    if (closed_.load(std::memory_order_acquire) || !route_set_) {
+        return unexpected(Failure(ErrorCode::NotReady, "blockchain_ui_backend is stopping"));
+    }
+    {
+        std::lock_guard<std::mutex> lock(route_mu_);
+        if (route_ && route_alive_ && route_alive_->load(std::memory_order_acquire)) {
+            return *route_;
+        }
+    }
+
     RouteRequest req;
     req.cardinality = RouteCardinality::Single;
     req.contract_root = kFrozenBlockchainModuleV3Root;
@@ -242,14 +253,21 @@ Result<Route> LogosBlockchainClient::ensure_route() {
     if (!opened) return unexpected(std::move(opened).error());
 
     std::optional<Route> chosen;
+    std::optional<Failure> first_err;
     std::vector<Route> extras;
     for (auto& o : opened->routes) {
-        if (!o.route) continue;
+        if (!o.route) {
+            if (!first_err) first_err = o.route.error();
+            continue;
+        }
         if (!chosen) chosen = std::move(*o.route);
         else extras.push_back(std::move(*o.route));
     }
     for (const auto& extra : extras) extra.release();
-    if (!chosen) return unexpected(Failure(ErrorCode::NotReady, "no blockchain_module v3 provider available"));
+    if (!chosen) {
+        if (first_err) return unexpected(std::move(*first_err));
+        return unexpected(Failure(ErrorCode::NotReady, "no blockchain_module v3 provider available"));
+    }
 
     std::optional<Route> replaced;
     {
