@@ -8,18 +8,6 @@
 
 namespace {
 
-// Consensus versions are a closed enum on the node side (core/src/header:
-// `BEDROCK_VERSION = 1`). An unknown discriminant is reported as its number
-// rather than guessed at or dropped — a block from a newer node should still
-// say something truthful.
-QString versionName(int discriminant)
-{
-    switch (discriminant) {
-    case 1:  return QStringLiteral("Bedrock");
-    default: return QString::number(discriminant);
-    }
-}
-
 QString prettify(const QJsonValue& value)
 {
     if (value.isObject())
@@ -47,14 +35,12 @@ QVariant BlockModel::data(const QModelIndex& index, int role) const
     switch (role) {
     case TimestampRole:    return e.timestamp;
     case SlotRole:         return e.slot;
-    case VersionRole:      return e.version;
     case ParentBlockRole:  return e.parentBlock;
     case BlockRootRole:    return e.blockRoot;
-    case LeaderKeyRole:    return e.leaderKey;
     case EntropyRole:      return e.entropy;
     case ProofRole:        return e.proof;
-    case VoucherCmRole:    return e.voucherCm;
-    case SignatureRole:    return e.signature;
+    case RewardCommitmentRole: return e.rewardCommitment;
+    case RewardValueRole:  return e.rewardValue;
     case TxCountRole:      return e.txCount;
     case TransactionsRole: return e.transactions;
     case RawJsonRole:      return e.rawJson;
@@ -68,14 +54,12 @@ QHash<int, QByteArray> BlockModel::roleNames() const
     QHash<int, QByteArray> names;
     names[TimestampRole]    = "timestamp";
     names[SlotRole]         = "slot";
-    names[VersionRole]      = "version";
     names[ParentBlockRole]  = "parentBlock";
     names[BlockRootRole]    = "blockRoot";
-    names[LeaderKeyRole]    = "leaderKey";
     names[EntropyRole]      = "entropy";
     names[ProofRole]        = "proof";
-    names[VoucherCmRole]    = "voucherCm";
-    names[SignatureRole]    = "signature";
+    names[RewardCommitmentRole] = "rewardCommitment";
+    names[RewardValueRole]  = "rewardValue";
     names[TxCountRole]      = "txCount";
     names[TransactionsRole] = "transactions";
     names[RawJsonRole]      = "rawJson";
@@ -129,15 +113,6 @@ void BlockModel::appendRaw(const QString& timestamp, const QString& rawJson)
 
         const QJsonObject header = block.value(QStringLiteral("header")).toObject();
 
-        // `version` is the consensus version. The node serialises it as a name
-        // ("Bedrock") over JSON, but the wire carries the raw discriminant and
-        // not every build agrees — and QJsonValue::toString() returns an EMPTY
-        // string for a number rather than converting, which blanks the whole
-        // Consensus column silently. Parse both shapes, as `slot` does below.
-        const QJsonValue versionV = header.value(QStringLiteral("version"));
-        e.version = versionV.isDouble()
-            ? versionName(static_cast<int>(versionV.toDouble()))
-            : versionV.toString();
         e.blockId = header.value(QStringLiteral("id")).toString();
         e.parentBlock = header.value(QStringLiteral("parent_block")).toString();
 
@@ -158,10 +133,11 @@ void BlockModel::appendRaw(const QString& timestamp, const QString& rawJson)
             header.value(QStringLiteral("proof_of_leadership")).toObject();
         e.proof = pol.value(QStringLiteral("proof")).toString();
         e.entropy = pol.value(QStringLiteral("entropy_contribution")).toString();
-        e.leaderKey = pol.value(QStringLiteral("leader_key")).toString();
-        e.voucherCm = pol.value(QStringLiteral("voucher_cm")).toString();
-
-        e.signature = block.value(QStringLiteral("signature")).toString();
+        e.rewardCommitment = pol.value(QStringLiteral("reward_commitment")).toString();
+        // toInteger, not toDouble: lepta go past 2^53.
+        const QJsonValue rewardV = pol.value(QStringLiteral("reward_value"));
+        e.rewardValue = rewardV.isDouble() ? QString::number(rewardV.toInteger())
+                                           : rewardV.toString();
 
         const QJsonArray txs = block.value(QStringLiteral("transactions")).toArray();
         e.txCount = txs.size();

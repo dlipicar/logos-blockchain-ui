@@ -211,8 +211,7 @@ class BlockchainBackend
     SLOT(QVariantMap getPeerId())
     SLOT(QVariantMap getClaimableVouchers())
     SLOT(QVariantMap generateConfig(QString outputPath, QStringList initialPeers, int netPort, int blendPort, QString httpAddr, QString externalAddress, bool noPublicIpCheck, int deploymentMode, QString deploymentConfigPath, bool newNode))
-    SLOT(QVariantMap getNotes(QString walletAddressHex, QString optionalTipHex))
-    SLOT(QVariantMap channelDepositWithNotes(QString channelIdHex, QStringList inputNoteIdHexes, QString metadataBase58, QString changePublicKeyHex, QStringList fundingPublicKeyHexes, QString maxTxFee, QString optionalTipHex))
+    SLOT(QVariantMap channelDeposit(QString channelIdHex, QString fundingPublicKeyHex, QString holderPublicKeyHex, QString amountStr, QString metadataBase58, QString optionalTipHex))
     // A stop the user asked for was refused. Deliberately a signal, not a state:
     // the node is still running and still catching up, so the status must keep
     // saying so — this is a one-off "that didn't work, try again", not a mode

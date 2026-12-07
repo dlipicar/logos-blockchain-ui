@@ -2875,89 +2875,6 @@ sections:
             - *pick-next
             - *first-blendzk
 
-  - title: "Channel Deposit: the picked account's notes"
-    step: true
-    text: |
-      The notes a deposit spends come from the running node, asked for when a
-      source account is picked. A source picked while the node was stopped
-      used to count as loaded without asking, so its notes never came, not
-      even after the node started. Now the request goes out once the node
-      runs. And a reply only counts for the account still picked: one for an
-      account switched away from is dropped. No node runs here, so the view
-      is told the node started, and the request it sends fails visibly.
-    steps:
-      - title: "A valid config, already chosen"
-        run: "sh /tmp/bcui-scenarios/mk.sh deposit valid"
-      - title: "Pick a source with the node stopped, then start it"
-        ui_test:
-          launch: "nix run github:logos-blockchain/logos-blockchain-ui{release} --no-write-lock-file -- --height 1000 --user-dir /tmp/bcui-scenarios/deposit/user"
-          qt_mcp: "result-mcp"
-          build_timeout: 3600
-          launch_timeout: 3600
-          tests:
-            - *loaded
-            - *pause-short
-            - name: "Two accounts"
-              action: set_property
-              find_by: "objectName"
-              find_value: "depositSourcePicker"
-              property: "model"
-              value: [{label: "Alpha", address: "aa01"}, {label: "Beta", address: "bb02"}]
-            - *pause-short
-            - name: "Pick Alpha, as arrow-down does"
-              action: call_method
-              find_by: "objectName"
-              find_value: "depositSourcePicker"
-              method: "incrementCurrentIndex"
-            - *pause-short
-            - name: "The node is stopped, so nothing was asked"
-              action: expect_property
-              find_by: "objectName"
-              find_value: "depositNoteSelector"
-              property: "errorText"
-              value: ""
-            - name: "The node starts"
-              action: set_property
-              find_by: "objectName"
-              find_value: "channelDepositView"
-              property: "nodeRunning"
-              value: true
-            - name: "(the request goes out)"
-              action: sleep
-              ms: 3000
-            - name: "Alpha's notes were asked for (no node answers, so it fails)"
-              action: expect_property
-              find_by: "objectName"
-              find_value: "depositNoteSelector"
-              property: "errorText"
-              value: "Error: The node is not running."
-            - name: "A late reply for Beta"
-              action: call_method
-              find_by: "objectName"
-              find_value: "channelDepositView"
-              method: "setNotes"
-              args: ["bb02", "{\"notes\": [{\"noteId\": \"n1\", \"value\": \"1000\"}], \"tip\": \"\"}"]
-            - *pause-short
-            - name: "is not shown for Alpha"
-              action: expect_property
-              find_by: "objectName"
-              find_value: "depositNoteSelector"
-              property: "noteCount"
-              value: 0
-            - name: "Alpha's own reply"
-              action: call_method
-              find_by: "objectName"
-              find_value: "channelDepositView"
-              method: "setNotes"
-              args: ["aa01", "{\"notes\": [{\"noteId\": \"n1\", \"value\": \"1000\"}], \"tip\": \"\"}"]
-            - *pause-short
-            - name: "is"
-              action: expect_property
-              find_by: "objectName"
-              find_value: "depositNoteSelector"
-              property: "noteCount"
-              value: 1
-
   - title: "Transfer: the From account's balance is live"
     step: true
     text: |
@@ -3055,9 +2972,8 @@ sections:
       For an account of its own with no notes, the node answers "Unknown
       wallet address." That is every new account, and an account whose last
       note was just spent. The app took it for a failed read: a new account
-      showed no balance, an emptied one kept its old balance, and Channel
-      Deposit showed the answer as an error. Once the node is online it is
-      an empty account: balance 0, no notes. (Before that, the same answer
+      showed no balance and an emptied one kept its old balance. Once the
+      node is online it is an empty account: balance 0. (Before that, the same answer
       can come for an account whose funds are in blocks the node has not
       applied yet, so it is still not read as 0.) This node has no peers, so
       its accounts hold nothing; it is online 10 s after a start, and
@@ -3091,27 +3007,12 @@ sections:
               find_value: "depositSourcePicker"
               method: "incrementCurrentIndex"
             - *pause-short
-            - name: "A source is picked"
+            - name: "It holds 0 too"
               action: expect_property
               find_by: "objectName"
-              find_value: "depositNoteSelector"
-              property: "addressChosen"
-              value: true
-            - name: "(its notes are asked for)"
-              action: sleep
-              ms: 3000
-            - name: "The answer came"
-              action: expect_property
-              find_by: "objectName"
-              find_value: "depositNoteSelector"
-              property: "loading"
-              value: false
-            - name: "and it is no notes, not an error"
-              action: expect_property
-              find_by: "objectName"
-              find_value: "depositNoteSelector"
-              property: "errorText"
-              value: ""
+              find_value: "depositAvailable"
+              property: "text"
+              value: "Available: 0\u00a0TestToken"
 
   - title: "Total stake: a figure, not a key"
     step: true
@@ -3387,21 +3288,6 @@ sections:
               find_value: "depositSourcePicker"
               property: "address"
               value: "bb02"
-            - name: "Deposit source: (let Beta's notes request answer)"
-              action: sleep
-              ms: 3000
-            - name: "Deposit source: Beta holds a note"
-              action: set_property
-              find_by: "objectName"
-              find_value: "depositNoteSelector"
-              property: "notes"
-              value: [{id: "n1", value: "1000"}]
-            - name: "Deposit source: it is listed"
-              action: expect_property
-              find_by: "objectName"
-              find_value: "depositNoteSelector"
-              property: "noteCount"
-              value: 1
             - name: "Deposit source: Beta leaves the list"
               action: set_property
               find_by: "objectName"
@@ -3421,150 +3307,77 @@ sections:
               find_value: "depositSourcePicker"
               property: "address"
               value: ""
-            - name: "Deposit source: Beta's notes are gone with it"
-              action: expect_property
-              find_by: "objectName"
-              find_value: "depositNoteSelector"
-              property: "noteCount"
-              value: 0
             - name: "Deposit source: nothing can be confirmed"
               action: expect_property
               find_by: "objectName"
               find_value: "depositConfirmButton"
               property: "enabled"
               value: false
-            - name: "Deposit change key: a list arrives"
+            - name: "Deposit owner: a list arrives"
               action: set_property
               find_by: "objectName"
-              find_value: "depositChangeKeyPicker"
+              find_value: "depositHolderPicker"
               property: "model"
               value: [{label: "Alpha", address: "aa01"}, {label: "Beta", address: "bb02"}, {label: "Gamma", address: "cc03"}]
             - *pause-short
-            - name: "Deposit change key: nothing picked"
+            - name: "Deposit owner: nothing picked"
               action: expect_property
               find_by: "objectName"
-              find_value: "depositChangeKeyPicker"
+              find_value: "depositHolderPicker"
               property: "currentIndex"
               value: -1
-            - name: "Deposit change key: arrow-down"
+            - name: "Deposit owner: arrow-down"
               action: call_method
               find_by: "objectName"
-              find_value: "depositChangeKeyPicker"
+              find_value: "depositHolderPicker"
               method: "incrementCurrentIndex"
-            - name: "Deposit change key: arrow-down"
+            - name: "Deposit owner: arrow-down"
               action: call_method
               find_by: "objectName"
-              find_value: "depositChangeKeyPicker"
+              find_value: "depositHolderPicker"
               method: "incrementCurrentIndex"
-            - name: "Deposit change key: Beta picked"
+            - name: "Deposit owner: Beta picked"
               action: expect_property
               find_by: "objectName"
-              find_value: "depositChangeKeyPicker"
+              find_value: "depositHolderPicker"
               property: "currentValue"
               value: "bb02"
-            - name: "Deposit change key: the same accounts, new order"
+            - name: "Deposit owner: the same accounts, new order"
               action: set_property
               find_by: "objectName"
-              find_value: "depositChangeKeyPicker"
+              find_value: "depositHolderPicker"
               property: "model"
               value: [{label: "Gamma", address: "cc03"}, {label: "Alpha", address: "aa01"}, {label: "Beta", address: "bb02"}]
             - *pause-short
-            - name: "Deposit change key: still Beta"
+            - name: "Deposit owner: still Beta"
               action: expect_property
               find_by: "objectName"
-              find_value: "depositChangeKeyPicker"
+              find_value: "depositHolderPicker"
               property: "currentValue"
               value: "bb02"
-            - name: "Deposit change key: the form still holds Beta"
+            - name: "Deposit owner: the form still holds Beta"
               action: expect_property
               find_by: "objectName"
-              find_value: "depositChangeKeyPicker"
+              find_value: "depositHolderPicker"
               property: "address"
               value: "bb02"
-            - name: "Deposit change key: Beta leaves the list"
+            - name: "Deposit owner: Beta leaves the list"
               action: set_property
               find_by: "objectName"
-              find_value: "depositChangeKeyPicker"
+              find_value: "depositHolderPicker"
               property: "model"
               value: [{label: "Alpha", address: "aa01"}, {label: "Gamma", address: "cc03"}]
             - *pause-short
-            - name: "Deposit change key: nothing picked"
+            - name: "Deposit owner: nothing picked"
               action: expect_property
               find_by: "objectName"
-              find_value: "depositChangeKeyPicker"
+              find_value: "depositHolderPicker"
               property: "currentIndex"
               value: -1
-            - name: "Deposit change key: and the form holds nothing"
+            - name: "Deposit owner: and the form holds nothing"
               action: expect_property
               find_by: "objectName"
-              find_value: "depositChangeKeyPicker"
-              property: "address"
-              value: ""
-            - name: "Deposit funding: a list arrives"
-              action: set_property
-              find_by: "objectName"
-              find_value: "depositFundingPicker"
-              property: "model"
-              value: [{label: "Alpha", address: "aa01"}, {label: "Beta", address: "bb02"}, {label: "Gamma", address: "cc03"}]
-            - *pause-short
-            - name: "Deposit funding: nothing picked"
-              action: expect_property
-              find_by: "objectName"
-              find_value: "depositFundingPicker"
-              property: "currentIndex"
-              value: -1
-            - name: "Deposit funding: arrow-down"
-              action: call_method
-              find_by: "objectName"
-              find_value: "depositFundingPicker"
-              method: "incrementCurrentIndex"
-            - name: "Deposit funding: arrow-down"
-              action: call_method
-              find_by: "objectName"
-              find_value: "depositFundingPicker"
-              method: "incrementCurrentIndex"
-            - name: "Deposit funding: Beta picked"
-              action: expect_property
-              find_by: "objectName"
-              find_value: "depositFundingPicker"
-              property: "currentValue"
-              value: "bb02"
-            - name: "Deposit funding: the same accounts, new order"
-              action: set_property
-              find_by: "objectName"
-              find_value: "depositFundingPicker"
-              property: "model"
-              value: [{label: "Gamma", address: "cc03"}, {label: "Alpha", address: "aa01"}, {label: "Beta", address: "bb02"}]
-            - *pause-short
-            - name: "Deposit funding: still Beta"
-              action: expect_property
-              find_by: "objectName"
-              find_value: "depositFundingPicker"
-              property: "currentValue"
-              value: "bb02"
-            - name: "Deposit funding: the form still holds Beta"
-              action: expect_property
-              find_by: "objectName"
-              find_value: "depositFundingPicker"
-              property: "address"
-              value: "bb02"
-            - name: "Deposit funding: Beta leaves the list"
-              action: set_property
-              find_by: "objectName"
-              find_value: "depositFundingPicker"
-              property: "model"
-              value: [{label: "Alpha", address: "aa01"}, {label: "Gamma", address: "cc03"}]
-            - *pause-short
-            - name: "Deposit funding: nothing picked"
-              action: expect_property
-              find_by: "objectName"
-              find_value: "depositFundingPicker"
-              property: "currentIndex"
-              value: -1
-            - name: "Deposit funding: and the form holds nothing"
-              action: expect_property
-              find_by: "objectName"
-              find_value: "depositFundingPicker"
+              find_value: "depositHolderPicker"
               property: "address"
               value: ""
             - name: "Fund target: a list arrives"

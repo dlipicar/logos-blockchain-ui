@@ -22,7 +22,7 @@ class ClaimLedger
 public:
     enum class Kind {
         Staking, // LeaderRewardClaimed — minted straight to a wallet key
-        Mining,  // PoWRewardClaimed — minted to a per-ticket key, then transferred
+        Mining,  // PoWRewardClaimed — minted to one of the wallet's reward keys
     };
 
     struct Record {
@@ -71,10 +71,6 @@ public:
         quint64 slot = 0;
         int attempts = 0;
         QHash<QString, TxClaim> claims; // txHash, or "pk:" + beneficiary -> its claim
-
-        // Claims for a transaction, or the wildcard entry a ledger written
-        // before claims were keyed by transaction leaves behind.
-        [[nodiscard]] const TxClaim* claimFor(const QString& txHash) const;
     };
 
     // The wildcard key. Only ever written by the migration in load().

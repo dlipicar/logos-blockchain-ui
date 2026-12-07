@@ -19,14 +19,12 @@ public:
     enum Roles {
         TimestampRole = Qt::UserRole + 1,
         SlotRole,
-        VersionRole,
         ParentBlockRole,
         BlockRootRole,
-        LeaderKeyRole,
         EntropyRole,
         ProofRole,
-        VoucherCmRole,
-        SignatureRole,
+        RewardCommitmentRole,
+        RewardValueRole, // lepta, as a decimal string
         TxCountRole,
         TransactionsRole, // QStringList: prettified JSON per transaction
         RawJsonRole,      // prettified full block (or the raw payload on parse failure)
@@ -60,14 +58,12 @@ private:
     struct Entry {
         QString timestamp;
         QString slot;
-        QString version;
         QString parentBlock;
         QString blockRoot;
-        QString leaderKey;
         QString entropy;
         QString proof;
-        QString voucherCm;
-        QString signature;
+        QString rewardCommitment;
+        QString rewardValue;
         QString blockId;
         int txCount = 0;
         QStringList transactions;

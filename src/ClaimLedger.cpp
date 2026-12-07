@@ -61,15 +61,6 @@ bool sameChain(const QString& fileChain, const QString& nodeChain)
 
 const QString ClaimLedger::kAnyTx = QStringLiteral("*");
 
-const ClaimLedger::Pending::TxClaim* ClaimLedger::Pending::claimFor(const QString& txHash) const
-{
-    const auto exact = claims.constFind(txHash);
-    if (exact != claims.constEnd())
-        return &*exact;
-    const auto wildcard = claims.constFind(kAnyTx);
-    return wildcard != claims.constEnd() ? &*wildcard : nullptr;
-}
-
 QString ClaimLedger::addLepta(const QString& a, const QString& b)
 {
     if (a.isEmpty())

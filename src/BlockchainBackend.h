@@ -19,6 +19,8 @@
 #include "ClaimLedger.h"
 #include "ClaimsModel.h"
 
+#include <optional>
+
 class LogosAPI;
 class LogosAPIClient;
 class QJsonObject;
@@ -103,14 +105,9 @@ public slots:
                        int blendPort, QString httpAddr, QString externalAddress,
                        bool noPublicIpCheck, int deploymentMode,
                        QString deploymentConfigPath, bool newNode) override;
-    QVariantMap getNotes(QString walletAddressHex, QString optionalTipHex) override;
-    QVariantMap channelDepositWithNotes(QString channelIdHex,
-                                    QStringList inputNoteIdHexes,
-                                    QString metadataBase58,
-                                    QString changePublicKeyHex,
-                                    QStringList fundingPublicKeyHexes,
-                                    QString maxTxFee,
-                                    QString optionalTipHex) override;
+    QVariantMap channelDeposit(QString channelIdHex, QString fundingPublicKeyHex,
+                               QString holderPublicKeyHex, QString amountStr,
+                               QString metadataBase58, QString optionalTipHex) override;
     QVariantMap powStartMining() override;
     QVariantMap powStopMining() override;
     QVariantMap powClaimableRewards() override;
@@ -139,6 +136,8 @@ private:
     // snapshot from node-start and the lifecycle lane never leaves "Fund your
     // wallet", however much the node pays in afterwards.
     void refreshBalancesIfStale();
+    // Asks the node for its wallet's keys and keeps them in m_knownAddresses.
+    std::optional<QStringList> fetchKnownAddresses();
     QElapsedTimer m_balancesSampled;
     void setError(const QString& message);
     void refreshBlendRole();
@@ -163,9 +162,9 @@ private:
     // waiting for its events to be fetched. Lives in the ledger so it survives
     // a stop.
     using PendingBlock = ClaimLedger::Pending;
-    // What each claim in a block could pay, keyed by transaction hash, or by
+    // What each mining claim in a block pays, keyed by transaction hash, or by
     // beneficiary for a raw block that has none (get_blocks). Empty if the
-    // block holds no claim of either kind. Finding claims needs only the opcode
+    // block holds none. Finding claims needs only the opcode
     // — no wallet keys — which is what lets a block be judged the moment it
     // arrives rather than kept on the chance it might matter.
     [[nodiscard]] static QHash<QString, PendingBlock::TxClaim> claimPayeesByTx(
@@ -372,6 +371,9 @@ private:
     // Wallet addresses as the node reports them, normalised for comparison
     // against the claim beneficiaries named in incoming blocks.
     QSet<QString> m_knownAddresses;
+    // The wallet keys in the node's config, normalised. Empty when it could not
+    // be read.
+    QSet<QString> m_configAddresses;
 
     ClaimLedger m_claims;
     bool m_claimsLoaded = false;

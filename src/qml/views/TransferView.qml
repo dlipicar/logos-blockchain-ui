@@ -48,15 +48,19 @@ ColumnLayout {
 
     property string resultHash: ""
     property string resultError: ""
+    // Set for a payment to another wallet, which needs it to import the note.
+    property string resultNonce: ""
 
-    function setTransferHash(hash) {
+    function setTransferResult(hash, recipientNoteNonce) {
         root.resultHash = hash
+        root.resultNonce = recipientNoteNonce
         root.resultError = ""
     }
 
     function setTransferError(message) {
         root.resultError = message
         root.resultHash = ""
+        root.resultNonce = ""
     }
 
     spacing: Theme.spacing.large
@@ -183,6 +187,23 @@ ColumnLayout {
                 LogosCopyButton {
                     visible: root.resultHash.length > 0
                     value: root.resultHash
+                }
+            ]
+        }
+
+        LogosNotice {
+            objectName: "transferNonceNotice"
+            Layout.fillWidth: true
+            severity: LogosNotice.Warning
+            title: qsTr("Send this nonce to the recipient")
+            message: qsTr("Their wallet can't see the payment without it. Copy it now; it isn't shown again.")
+                     + "\n" + root.resultNonce
+            shown: root.resultNonce.length > 0
+            closable: false
+
+            actions: [
+                LogosCopyButton {
+                    value: root.resultNonce
                 }
             ]
         }

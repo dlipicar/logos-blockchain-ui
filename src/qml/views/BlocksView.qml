@@ -41,11 +41,11 @@ Control {
     property QtObject d: QtObject {
         id: d
 
-        // Below this the table drops Consensus and TXs (the expanded row
+        // Below this the table drops Reward and TXs (the expanded row
         // still shows them) and narrows Timestamp, so Slot keeps its room.
         readonly property bool narrow: root.width < 560
         readonly property int timestampWidth: narrow ? 120 : 180
-        readonly property int consensusWidth: 200
+        readonly property int rewardWidth: 200
         readonly property int txsWidth: 180
         readonly property int chevronWidth: 42
 
@@ -89,11 +89,11 @@ Control {
                         text: qsTr("Block")
                     }
                     TableHeaderCell {
-                        Layout.preferredWidth: d.consensusWidth
+                        Layout.preferredWidth: d.rewardWidth
                         Layout.fillWidth: false
                         visible: !d.narrow
                         leftInset: d.cellPadding
-                        text: qsTr("Consensus")
+                        text: qsTr("Reward")
                     }
                     TableHeaderCell {
                         Layout.preferredWidth: d.txsWidth
@@ -121,7 +121,7 @@ Control {
                                && String(model.slot) !== root.filterSlot
                     forceExpanded: root.filterSlot.length > 0 && !collapsed
                     timestampWidth: d.timestampWidth
-                    consensusWidth: d.consensusWidth
+                    rewardWidth: d.rewardWidth
                     txsWidth: d.txsWidth
                     showSummaryExtras: !d.narrow
                     chevronWidth: d.chevronWidth

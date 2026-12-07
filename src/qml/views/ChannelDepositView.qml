@@ -3,16 +3,14 @@ import QtQuick.Layouts
 
 import Logos.Theme
 import Logos.Controls
-import Logos.Icons
 
 import "../controls"
 import "../Units.js" as Units
 
-// Multi-step wizard for channel_deposit_with_notes:
-//   1. Select notes  → wallet_get_notes, pick UTXOs to consume
-//   2. Fill fields   → channel id, change/funding keys, fee, metadata, tip
-//   3. Confirm       → review the exact payload
-//   4. Result        → tx hash (copyable) or error
+// Multi-step wizard for channel_deposit:
+//   1. Fill fields   → accounts, amount, channel id, metadata, tip
+//   2. Confirm       → review the exact payload
+//   3. Result        → tx hash (copyable) or error
 ColumnLayout {
     id: root
 
@@ -39,52 +37,10 @@ ColumnLayout {
     // A LogosNotice.Severity for the banner above.
     property int nodeOffSeverity: LogosNotice.Info
 
-    signal getNotesRequested(string addressHex, string optionalTipHex)
-
-    // Notes come from the running node, so a source picked while it was stopped
-    // loads once it runs, and a restart loads them afresh.
-    onNodeRunningChanged: {
-        if (root.nodeRunning && d.selectedAddress.length > 0) {
-            d.clearNotes()
-            d.loadNotesFor(d.selectedAddress)
-        }
-    }
-    signal submitRequested(string channelIdHex, var inputNoteIdHexes, string metadataBase58, string changePublicKeyHex, var fundingPublicKeyHexes, string maxTxFee, string optionalTipHex)
+    signal submitRequested(string channelIdHex, string fundingKeyHex, string holderKeyHex, string amount, string metadataBase58, string optionalTipHex)
     signal copyToClipboard(string text)
 
-    // --- Called by the parent after async backend calls return ---
-
-    function setNotesLoading() {
-        noteSelector.loading = true
-        noteSelector.errorText = ""
-    }
-
-    // A reply for any account but the one loading belongs to nobody: it was
-    // dropped, or switched away from while the reply was on its way.
-    function setNotes(addressHex, jsonStr) {
-        if (d.loadedAddress === "" || addressHex !== d.loadedAddress)
-            return
-        noteSelector.loading = false
-        var s = jsonStr || ""
-        try {
-            var parsed = JSON.parse(s)
-            d.notesTip = parsed.tip || ""
-            noteSelector.errorText = ""
-            noteSelector.notes = parsed.notes || []
-        } catch (e) {
-            noteSelector.errorText = qsTr("Failed to parse notes: %1").arg(s)
-            noteSelector.notes = []
-        }
-    }
-
-    function setNotesError(addressHex, message) {
-        if (d.loadedAddress === "" || addressHex !== d.loadedAddress)
-            return
-        noteSelector.loading = false
-        noteSelector.errorText = message
-        noteSelector.notes = []
-    }
-
+    // Called by the parent after the backend call returns.
     function setSubmitResult(success, text) {
         d.resultPending = false
         d.resultSuccess = success
@@ -93,91 +49,30 @@ ColumnLayout {
 
     spacing: Theme.spacing.large
 
-    // The accounts chosen to fund the gas fee.
-    ListModel { id: fundingKeysModel }
-
     QtObject {
         id: d
 
         property int step: 0
-        readonly property int stepCount: 4
-        property string notesTip: ""
+        readonly property int stepCount: 3
 
         readonly property var addressHexRegExp: /^(0x)?[0-9a-fA-F]{64}$/
 
-        property string selectedAddress: ""
-        property string changeKey: ""
-        // The account picked to add to the funding keys, until Add.
-        property string pendingFundingKey: ""
+        // Pays the amount and the fee, and gets the change.
+        property string sourceAddress: ""
+        // Owns the deposit in the channel. Starts as the source.
+        property string holderAddress: ""
 
-        // Row index for an address in the account rows, or -1.
-        function indexOfAddress(addr) {
-            const a = (addr || "").trim().toLowerCase()
-            if (a.length === 0) return -1
-            for (var i = 0; i < root.accountRows.length; ++i) {
-                if (String(root.accountRows[i].address || "").toLowerCase() === a)
-                    return i
-            }
-            return -1
-        }
-
-        // Address whose notes are currently loaded. Selecting a different
-        // address clears the old notes and loads the new ones.
-        property string loadedAddress: ""
+        readonly property string sourceBalance: root.balanceOf(sourceAddress)
+        readonly property string amountLepta:
+            Units.toLepta(Units.normalizeInput(amountField.text))
+        // An unknown balance says nothing about affordability.
+        readonly property bool overBalance:
+            /^[0-9]+$/.test(sourceBalance) && Units.compareLepta(amountLepta, sourceBalance) > 0
 
         // result state
         property bool resultPending: false
         property bool resultSuccess: false
         property string resultText: ""
-
-        // Clear any loaded notes and (re)load for `addr` — but only when it
-        // actually differs from what's already loaded.
-        function clearNotes() {
-            loadedAddress = ""
-            noteSelector.clearSelection()
-            noteSelector.notes = []
-            noteSelector.errorText = ""
-            notesTip = ""
-        }
-
-        function loadNotesFor(addr) {
-            var a = (addr || "").trim()
-            if (a === "" || a === loadedAddress)
-                return
-            clearNotes()
-            if (!root.nodeRunning)
-                return
-            loadedAddress = a
-            root.setNotesLoading()
-            root.getNotesRequested(a, "")
-        }
-
-        function fundingKeyList() {
-            var out = []
-            for (var i = 0; i < fundingKeysModel.count; ++i)
-                out.push(fundingKeysModel.get(i).publicKey)
-            return out
-        }
-
-        function fundingHas(key) {
-            const k = String(key || "").trim().toLowerCase()
-            if (k.length === 0) return false
-            for (var i = 0; i < fundingKeysModel.count; ++i) {
-                if (String(fundingKeysModel.get(i).publicKey).toLowerCase() === k)
-                    return true
-            }
-            return false
-        }
-
-        function addFundingKey(key, label) {
-            const k = String(key || "").trim()
-            if (k.length === 0 || fundingHas(k))
-                return
-            fundingKeysModel.append({
-                publicKey: k,
-                label: String(label || "").trim()
-            })
-        }
 
         // --- Metadata (base58-encoded bytes) ---
 
@@ -195,40 +90,14 @@ ColumnLayout {
             return tipField.text.trim() === "" || tipField.textInput.acceptableInput
         }
 
-        function canAdvance() { return stepValid(step) }
-
-        function stepValid(n) {
-            switch (n) {
-            case 0:
-                return noteSelector.selectedCount > 0
-            case 1:
-                return channelIdField.textInput.acceptableInput
-                    && d.changeKey.trim().length > 0
-                    && fundingKeyList().length > 0
-                    && maxFeeField.text.trim().length > 0
-                    && metadataIsValid()
-                    && tipIsValid()
-            default:
-                return true
-            }
-        }
-
-        function goNext() {
-            if (step === 1) {
-                // entering confirm — nothing else
-            }
-            if (step < stepCount - 1)
-                step++
-            // Prefill key fields from the selected wallet when first reaching step 1.
-            if (step === 1) {
-                if (d.changeKey.trim() === "")
-                    d.changeKey = d.selectedAddress.trim()
-                if (fundingKeysModel.count === 0 && d.selectedAddress.trim() !== "") {
-                    const i = indexOfAddress(d.selectedAddress)
-                    addFundingKey(d.selectedAddress.trim(),
-                                  i >= 0 ? (root.accountRows[i].label || "") : "")
-                }
-            }
+        function fieldsValid() {
+            return d.sourceAddress.length > 0
+                && d.holderAddress.length > 0
+                && /[1-9]/.test(d.amountLepta)
+                && !d.overBalance
+                && channelIdField.textInput.acceptableInput
+                && metadataIsValid()
+                && tipIsValid()
         }
 
         function goBack() {
@@ -240,47 +109,35 @@ ColumnLayout {
             d.resultPending = true
             d.resultSuccess = false
             d.resultText = ""
-            step = 3
+            step = 2
             root.submitRequested(
                 channelIdField.text.trim(),
-                noteSelector.selectedIds(),
+                d.sourceAddress,
+                d.holderAddress,
+                Units.normalizeInput(amountField.text),
                 metadataField.text.trim(),
-                d.changeKey.trim(),
-                fundingKeyList(),
-                Units.normalizeInput(maxFeeField.text.trim()),
                 tipField.text.trim())
         }
 
         function reset() {
-            noteSelector.clearSelection()
-            noteSelector.notes = []
-            noteSelector.errorText = ""
-            selectedAddress = ""
-            loadedAddress = ""
-            pendingFundingKey = ""
+            sourceAddress = ""
+            holderAddress = ""
+            amountField.text = ""
             lezChannelCheck.checked = false
             channelIdField.text = ""
-            changeKey = ""
-            fundingKeysModel.clear()
-            maxFeeField.text = ""
             metadataField.text = ""
             tipField.text = ""
-            notesTip = ""
             resultText = ""
             resultPending = false
             step = 0
         }
 
         function summaryLines() {
-            var ids = noteSelector.selectedIds()
             return [
                 { k: qsTr("Channel ID"), v: channelIdField.text.trim() },
-                { k: qsTr("Notes to consume (%1)").arg(ids.length), v: ids.join("\n") },
-                { k: qsTr("Total amount"), v: Units.format(noteSelector.selectedTotal) },
-                { k: qsTr("Change public key"), v: d.changeKey.trim() },
-                { k: qsTr("Funding public keys"), v: fundingKeyList().join("\n") },
-                { k: qsTr("Max tx fee"), v: maxFeeField.text.trim().length > 0
-                                            ? maxFeeField.text.trim() + " " + Units.SYMBOL : "" },
+                { k: qsTr("Deposit from"), v: d.sourceAddress },
+                { k: qsTr("Owner in the channel"), v: d.holderAddress },
+                { k: qsTr("Amount"), v: Units.format(d.amountLepta) },
                 { k: qsTr("Metadata (base58)"), v: metadataField.text.trim() || qsTr("(none)") },
                 { k: qsTr("Optional tip hex"), v: tipField.text.trim() || qsTr("(current tip)") }
             ]
@@ -332,7 +189,7 @@ ColumnLayout {
         LogosInfoButton {
             title: qsTr("Channel Deposit")
             Layout.alignment: Qt.AlignVCenter
-            text: qsTr("Deposit wallet notes (UTXOs) into a channel. Pick an address to load its notes, select the notes to consume, fill in the channel id, change/funding keys and max fee, then confirm to submit.")
+            text: qsTr("Deposit tokens into a channel. Pick the account that pays, the amount, the channel and the account that owns the deposit, then confirm to submit. The paying account also pays the transaction fee.")
         }
     }
 
@@ -341,49 +198,55 @@ ColumnLayout {
         Layout.fillHeight: true
         currentIndex: d.step
 
-        // ---- Step 0: Select notes ----
-        ColumnLayout {
-            spacing: Theme.spacing.medium
-
-            LogosText {
-                Layout.fillWidth: true
-                text: qsTr("Select the notes (UTXOs) to deposit into the channel. Their full value is consumed.")
-                color: Theme.palette.textSecondary
-                font.pixelSize: Theme.typography.secondaryText
-                wrapMode: Text.WordWrap
-            }
-
-            FieldLabel { text: qsTr("Deposit from") }
-
-            AccountPicker {
-                objectName: "depositSourcePicker"
-                placeholderText: qsTr("Choose an account")
-                address: d.selectedAddress
-                onPicked: function(address) {
-                    d.selectedAddress = address
-                    if (address.length === 0)
-                        d.clearNotes()
-                    else
-                        d.loadNotesFor(address)
-                }
-            }
-
-            NoteSelector {
-                id: noteSelector
-                objectName: "depositNoteSelector"
-                Layout.fillWidth: true
-                addressChosen: d.selectedAddress.length > 0
-            }
-
-            Item { Layout.fillHeight: true }
-        }
-
-        // ---- Step 1: Fields ----
+        // ---- Step 0: Fields ----
         LogosScrollView {
             id: fieldsScroll
             ColumnLayout {
                 width: fieldsScroll.availableWidth
                 spacing: Theme.spacing.medium
+
+                FieldLabel { text: qsTr("Deposit from") }
+                AccountPicker {
+                    objectName: "depositSourcePicker"
+                    placeholderText: qsTr("Choose an account")
+                    address: d.sourceAddress
+                    onPicked: function(address) {
+                        d.sourceAddress = address
+                        if (d.holderAddress.length === 0)
+                            d.holderAddress = address
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    FieldLabel { text: qsTr("Amount (%1)").arg(Units.SYMBOL) }
+                    LogosText {
+                        objectName: "depositAvailable"
+                        Layout.alignment: Qt.AlignRight
+                        visible: text.length > 0
+                        text: Units.format(d.sourceBalance).length > 0
+                              ? qsTr("Available: %1").arg(Units.format(d.sourceBalance)) : ""
+                        font.pixelSize: Theme.typography.secondaryText
+                        color: Theme.palette.textSecondary
+                    }
+                }
+                LogosTextField {
+                    id: amountField
+                    objectName: "depositAmountField"
+                    Layout.fillWidth: true
+                    placeholderText: qsTr("0.00")
+                    validator: RegularExpressionValidator {
+                        regularExpression: Units.inputRegExp(Qt.locale())
+                    }
+                }
+                LogosText {
+                    Layout.fillWidth: true
+                    visible: d.overBalance
+                    text: qsTr("More than this account holds.")
+                    color: Theme.palette.error
+                    font.pixelSize: Theme.typography.secondaryText
+                    wrapMode: Text.WordWrap
+                }
 
                 RowLayout {
                     Layout.fillWidth: true
@@ -426,128 +289,12 @@ ColumnLayout {
                     wrapMode: Text.WordWrap
                 }
 
-                FieldLabel { text: qsTr("Change goes to") }
+                FieldLabel { text: qsTr("Owner in the channel") }
                 AccountPicker {
-                    objectName: "depositChangeKeyPicker"
+                    objectName: "depositHolderPicker"
                     placeholderText: qsTr("Choose an account")
-                    address: d.changeKey
-                    onPicked: function(address) { d.changeKey = address }
-                }
-
-                FieldLabel { text: qsTr("Accounts funding the gas fee") }
-
-                LogosText {
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    text: qsTr("Add one or more accounts. The node draws the transaction "
-                               + "fee from them.")
-                    font.pixelSize: Theme.typography.secondaryText
-                    color: Theme.palette.textSecondary
-                    wrapMode: Text.WordWrap
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: Theme.spacing.small
-
-                    AccountComboBox {
-                        id: fundingPicker
-                        objectName: "depositFundingPicker"
-                        Layout.fillWidth: true
-                        placeholderText: qsTr("Account…")
-                        model: root.accountRows
-                        address: d.pendingFundingKey
-                        onPicked: function(address) { d.pendingFundingKey = address }
-                    }
-
-                    LogosButton {
-                        text: qsTr("Add")
-                        enabled: d.pendingFundingKey.length > 0
-                                 && !d.fundingHas(d.pendingFundingKey)
-                        onClicked: {
-                            d.addFundingKey(d.pendingFundingKey, fundingPicker.currentText)
-                            d.pendingFundingKey = ""
-                        }
-                    }
-                }
-
-                LogosFrame {
-                    Layout.fillWidth: true
-                    padding: Theme.spacing.medium
-                    backgroundColor: Theme.palette.surfaceRecessed
-                    borderColor: "transparent"
-                    radius: Theme.spacing.radiusMedium
-
-                    contentItem: ColumnLayout {
-                        spacing: Theme.spacing.small
-
-                        LogosText {
-                            Layout.fillWidth: true
-                            Layout.minimumWidth: 0
-                            visible: fundingKeysModel.count === 0
-                            text: qsTr("No accounts added yet.")
-                            font.pixelSize: Theme.typography.secondaryText
-                            color: Theme.palette.textTertiary
-                            wrapMode: Text.WordWrap
-                        }
-
-                        Repeater {
-                            model: fundingKeysModel
-
-                            RowLayout {
-                                id: fundingRow
-                                required property int index
-                                required property string publicKey
-                                required property string label
-
-                                Layout.fillWidth: true
-                                spacing: Theme.spacing.small
-
-                                LogosText {
-                                    text: fundingRow.label
-                                    font.pixelSize: Theme.typography.secondaryText
-                                }
-                                LogosText {
-                                    Layout.fillWidth: true
-                                    Layout.minimumWidth: 0
-                                    text: fundingRow.publicKey
-                                    font.pixelSize: Theme.typography.secondaryText
-                                    color: Theme.palette.textSecondary
-                                    elide: Text.ElideMiddle
-                                }
-                                LogosIconButton {
-                                    id: removeFundingButton
-                                    flat: true
-                                    size: 28
-                                    iconSize: 16
-                                    iconSource: LogosIcons.trash
-                                    iconColor: removeFundingButton.hovered
-                                               ? Theme.palette.error
-                                               : Theme.palette.textTertiary
-                                    onClicked: fundingKeysModel.remove(fundingRow.index)
-
-                                    LogosToolTip {
-                                        text: qsTr("Remove this account")
-                                        placement: LogosToolTip.Placement.Top
-                                        visible: removeFundingButton.hovered
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                LogosText {
-                    text: qsTr("Max tx fee")
-                    font.pixelSize: Theme.typography.secondaryText
-                }
-                LogosTextField {
-                    id: maxFeeField
-                    Layout.fillWidth: true
-                    placeholderText: qsTr("Maximum transaction fee (%1)").arg(Units.SYMBOL)
-                    validator: RegularExpressionValidator {
-                        regularExpression: Units.inputRegExp(Qt.locale())
-                    }
+                    address: d.holderAddress
+                    onPicked: function(address) { d.holderAddress = address }
                 }
 
                 LogosText {
@@ -579,27 +326,18 @@ ColumnLayout {
                     text: qsTr("Optional tip hex (leave empty for current tip)")
                     font.pixelSize: Theme.typography.secondaryText
                 }
-                RowLayout {
+                LogosTextField {
+                    id: tipField
                     Layout.fillWidth: true
-                    spacing: Theme.spacing.small
-                    LogosTextField {
-                        id: tipField
-                        Layout.fillWidth: true
-                        placeholderText: qsTr("64 hex characters")
-                        validator: RegularExpressionValidator {
-                            regularExpression: d.addressHexRegExp
-                        }
-                    }
-                    LogosButton {
-                        text: qsTr("Use query tip")
-                        enabled: d.notesTip !== ""
-                        onClicked: tipField.text = d.notesTip
+                    placeholderText: qsTr("64 hex characters")
+                    validator: RegularExpressionValidator {
+                        regularExpression: d.addressHexRegExp
                     }
                 }
             }
         }
 
-        // ---- Step 2: Confirm ----
+        // ---- Step 1: Confirm ----
         ColumnLayout {
             spacing: Theme.spacing.medium
 
@@ -627,7 +365,7 @@ ColumnLayout {
                         Repeater {
                             // Re-evaluated when the confirm step is shown so it
                             // reflects the latest field values.
-                            model: d.step === 2 ? d.summaryLines() : []
+                            model: d.step === 1 ? d.summaryLines() : []
                             delegate: ColumnLayout {
                                 Layout.fillWidth: true
                                 spacing: Theme.spacing.tiny
@@ -649,7 +387,7 @@ ColumnLayout {
             }
         }
 
-        // ---- Step 3: Result ----
+        // ---- Step 2: Result ----
         ColumnLayout {
             spacing: Theme.spacing.medium
 
@@ -698,31 +436,31 @@ ColumnLayout {
 
         LogosButton {
             text: qsTr("Back")
-            visible: d.step > 0 && d.step < 3
+            visible: d.step === 1
             onClicked: d.goBack()
         }
         Item { Layout.fillWidth: true }
 
-        // Steps 0 & 1: Next
+        // Step 0: Next
         LogosButton {
             text: qsTr("Next")
-            visible: d.step < 2
-            enabled: d.canAdvance()
-            onClicked: d.goNext()
+            visible: d.step === 0
+            enabled: d.fieldsValid()
+            onClicked: d.step = 1
         }
-        // Step 2: Confirm & submit
-        // An account can leave the list after its step was passed.
+        // Step 1: Confirm & submit
+        // An account can leave the list after the fields were filled in.
         LogosButton {
             objectName: "depositConfirmButton"
             text: qsTr("Confirm & deposit")
-            visible: d.step === 2
-            enabled: root.nodeRunning && d.stepValid(0) && d.stepValid(1)
+            visible: d.step === 1
+            enabled: root.nodeRunning && d.fieldsValid()
             onClicked: d.submit()
         }
-        // Step 3: New deposit (after completion)
+        // Step 2: New deposit (after completion)
         LogosButton {
             text: qsTr("New deposit")
-            visible: d.step === 3 && !d.resultPending
+            visible: d.step === 2 && !d.resultPending
             onClicked: d.reset()
         }
     }

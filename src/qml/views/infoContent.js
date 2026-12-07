@@ -477,9 +477,10 @@ var stake = {
         + "arrive after a snapshot wait for the next one, up to two epochs, "
         + "before they add to stake. That is why this can read lower than the "
         + "wallet balance, and why a freshly funded node stakes nothing for a "
-        + "while. Each claimed leader reward arrives as its own note and ages "
-        + "on its own clock, so the stake climbs in steps at epoch boundaries "
-        + "rather than at the moment a reward is claimed. The lottery counts "
+        + "while. It can also read higher: notes locked for Blend or held in a "
+        + "channel count here but not in the balance. Each leader reward is "
+        + "paid as its own note and ages on its own clock, so the stake climbs "
+        + "in steps at epoch boundaries rather than when a reward is paid. The lottery counts "
         + "notes on ANY key the keystore holds, not one designated key, so no "
         + "single address describes the stake — not even when every note sits "
         + "on one key, which on a mining node is usually the PoW claim key. "
@@ -744,7 +745,7 @@ var explorer = {
     states: [
         { label: "Block",
           meaning: "The id matched a block header. Its slot, parent, root, "
-                 + "signature, proof of leadership and transactions are all "
+                 + "proof of leadership and transactions are all "
                  + "shown, each field copyable." },
         { label: "Transaction",
           meaning: "The id matched a transaction — either inside a listed "

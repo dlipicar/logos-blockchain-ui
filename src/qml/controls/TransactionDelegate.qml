@@ -47,7 +47,7 @@ ColumnLayout {
         case 32: return qsTr("SDP Declare")
         case 33: return qsTr("SDP Withdraw")
         case 34: return qsTr("SDP Active")
-        case 48: return qsTr("Leader Claim")
+        case 48: return qsTr("PoW Reward Claim")
         default: return qsTr("Op 0x%1").arg(Number(code).toString(16))
         }
     }

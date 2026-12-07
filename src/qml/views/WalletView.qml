@@ -30,20 +30,16 @@ LogosSections {
     // ---- Requests out (the host orchestrates these) ----
     signal refreshAccountsRequested()
     signal transferRequested(string fromKeyHex, string toKeyHex, string amount)
-    signal getNotesRequested(string addressHex, string optionalTipHex)
-    signal submitRequested(string channelIdHex, var inputNoteIdHexes,
-                           string metadataBase58, string changePublicKeyHex,
-                           var fundingPublicKeyHexes, string maxTxFee,
-                           string optionalTipHex)
+    signal submitRequested(string channelIdHex, string fundingKeyHex,
+                           string holderKeyHex, string amount,
+                           string metadataBase58, string optionalTipHex)
     signal copyToClipboard(string text)
 
     // ---- Results back in ----
-    function setTransferHash(hash) { transferView.setTransferHash(hash) }
-    function setTransferError(message) { transferView.setTransferError(message) }
-    function setNotes(address, value) { channelDepositView.setNotes(address, value) }
-    function setNotesError(address, message) {
-        channelDepositView.setNotesError(address, message)
+    function setTransferResult(hash, recipientNoteNonce) {
+        transferView.setTransferResult(hash, recipientNoteNonce)
     }
+    function setTransferError(message) { transferView.setTransferError(message) }
     function setSubmitResult(success, value) {
         channelDepositView.setSubmitResult(success, value)
     }
@@ -95,14 +91,10 @@ LogosSections {
             accountBalances: root.accountBalances
             nodeRunning: root.nodeRunning
             lezChannelId: root.lezChannelId
-            onGetNotesRequested: (addressHex, optionalTipHex) =>
-                root.getNotesRequested(addressHex, optionalTipHex)
-            onSubmitRequested: (channelIdHex, inputNoteIdHexes, metadataBase58,
-                                changePublicKeyHex, fundingPublicKeyHexes,
-                                maxTxFee, optionalTipHex) =>
-                root.submitRequested(channelIdHex, inputNoteIdHexes, metadataBase58,
-                                     changePublicKeyHex, fundingPublicKeyHexes,
-                                     maxTxFee, optionalTipHex)
+            onSubmitRequested: (channelIdHex, fundingKeyHex, holderKeyHex, amount,
+                                metadataBase58, optionalTipHex) =>
+                root.submitRequested(channelIdHex, fundingKeyHex, holderKeyHex, amount,
+                                     metadataBase58, optionalTipHex)
             onCopyToClipboard: (text) => root.copyToClipboard(text)
         }
     }

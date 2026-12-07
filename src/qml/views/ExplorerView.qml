@@ -5,6 +5,7 @@ import Logos.Theme
 import Logos.Controls
 
 import "../controls"
+import "../Units.js" as Units
 import "infoContent.js" as InfoContent
 
 // The whole Explorer section: a lookup over the chain, and the table of blocks
@@ -113,8 +114,8 @@ ColumnLayout {
 
     // Tolerant block parser mirroring BlockModel::appendRaw:
     //   { "block": "<stringified block>" } | { "block": {...} } | { "header": ... }
-    // Returns a normalised object { header, slot, version, parentBlock, blockRoot,
-    // signature, proof, entropy, leaderKey, voucherCm, transactions:[jsonStr] } or null.
+    // Returns a normalised object { slot, parentBlock, blockRoot,
+    // proof, entropy, rewardCommitment, rewardValue, transactions:[jsonStr] } or null.
     function parseBlock(s) {
         var obj = null
         try { obj = JSON.parse(s) } catch (e) { return null }
@@ -142,14 +143,12 @@ ColumnLayout {
         }
         return {
             slot: header.slot !== undefined ? String(header.slot) : "",
-            version: header.version !== undefined ? String(header.version) : "",
             parentBlock: header.parent_block || "",
             blockRoot: header.body_root || header.block_root || "",
-            signature: b.signature || "",
             proof: pol.proof || "",
             entropy: pol.entropy_contribution || "",
-            leaderKey: pol.leader_key || "",
-            voucherCm: pol.voucher_cm || "",
+            rewardCommitment: pol.reward_commitment || "",
+            rewardValue: pol.reward_value !== undefined ? String(pol.reward_value) : "",
             transactions: txs
         }
     }
@@ -281,14 +280,6 @@ ColumnLayout {
                             font.pixelSize: Theme.typography.secondaryText
                             color: Theme.palette.textSecondary
                         }
-                        LogosBadge {
-                            visible: root.block && root.block.version.length > 0
-                            text: root.block ? root.block.version : ""
-                            backgroundColor: Theme.palette.backgroundSecondary
-                            borderColor: Theme.palette.border
-                            labelItem.color: Theme.palette.textSecondary
-                            labelItem.font.pixelSize: Theme.typography.secondaryText
-                        }
                         Item { Layout.fillWidth: true }
                         LogosCopyButton {
                             id: copyBlockJson
@@ -322,20 +313,12 @@ ColumnLayout {
                         label: qsTr("Body root"); value: root.block ? root.block.blockRoot : ""
                         onCopyRequested: (t) => root.copyToClipboard(t)
                     }
-                    HashRow {
-                        label: qsTr("Signature"); value: root.block ? root.block.signature : ""
-                        onCopyRequested: (t) => root.copyToClipboard(t)
-                    }
 
                     LogosText {
                         text: qsTr("Proof of leadership")
                         font.pixelSize: Theme.typography.secondaryText
                         font.weight: Theme.typography.weightBold
                         Layout.topMargin: Theme.spacing.small
-                    }
-                    HashRow {
-                        label: qsTr("Leader key"); value: root.block ? root.block.leaderKey : ""
-                        onCopyRequested: (t) => root.copyToClipboard(t)
                     }
                     HashRow {
                         label: qsTr("Entropy"); value: root.block ? root.block.entropy : ""
@@ -346,7 +329,11 @@ ColumnLayout {
                         onCopyRequested: (t) => root.copyToClipboard(t)
                     }
                     HashRow {
-                        label: qsTr("Voucher cm"); value: root.block ? root.block.voucherCm : ""
+                        label: qsTr("Reward"); value: root.block ? Units.format(root.block.rewardValue) : ""
+                        copyable: false
+                    }
+                    HashRow {
+                        label: qsTr("Reward note"); value: root.block ? root.block.rewardCommitment : ""
                         onCopyRequested: (t) => root.copyToClipboard(t)
                     }
 

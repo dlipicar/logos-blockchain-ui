@@ -5,8 +5,10 @@ import Logos.Theme
 import Logos.Controls
 import Logos.Icons
 
+import "../Units.js" as Units
+
 // One row of the blocks table (BlockModel row), expandable in place.
-//   Collapsed: timestamp · slot · consensus version · tx count
+//   Collapsed: timestamp · slot · leader reward · tx count
 //   Expanded:  header hashes, proof-of-leadership group, transactions list
 // Unparsed payloads fall back to showing their raw text.
 //
@@ -24,11 +26,11 @@ Rectangle {
 
     // Column geometry, set by BlocksView so the row lines up with its header.
     property int timestampWidth: 180
-    property int consensusWidth: 200
+    property int rewardWidth: 200
     property int txsWidth: 180
     property int chevronWidth: 42
     property int rowPadding: 12
-    // Consensus and TXs in the collapsed row; off in a narrow table, which
+    // Reward and TXs in the collapsed row; off in a narrow table, which
     // hides their columns too.
     property bool showSummaryExtras: true
 
@@ -143,23 +145,20 @@ Rectangle {
                     }
                 }
 
-                // Consensus — the block header's `version` field (e.g. Bedrock).
+                // Reward — what the block pays its leader.
                 Item {
-                    Layout.preferredWidth: del.consensusWidth
+                    Layout.preferredWidth: del.rewardWidth
                     Layout.fillHeight: true
                     visible: del.showSummaryExtras
 
-                    LogosBadge {
+                    LogosText {
                         anchors.left: parent.left
                         anchors.leftMargin: del.rowPadding
                         anchors.verticalCenter: parent.verticalCenter
-                        visible: !d.isUnparsed && (model.version || "").length > 0
-                        text: model.version || ""
-                        radius: Theme.spacing.radiusMedium
-                        backgroundColor: Theme.palette.backgroundButton
-                        borderColor: Theme.palette.borderHairline
-                        labelItem.color: Theme.palette.text
-                        labelItem.font.pixelSize: Theme.typography.secondaryText
+                        text: Units.format(model.rewardValue || "")
+                        color: Theme.palette.textSecondary
+                        font.pixelSize: Theme.typography.secondaryText
+                        font.weight: Theme.typography.weightRegular
                     }
                 }
 
@@ -238,10 +237,6 @@ Rectangle {
                 label: qsTr("Body root"); value: model.blockRoot || ""; visible: !d.isUnparsed
                 onCopyRequested: (t) => del.copyToClipboard(t)
             }
-            HashRow {
-                label: qsTr("Signature"); value: model.signature || ""; visible: !d.isUnparsed
-                onCopyRequested: (t) => del.copyToClipboard(t)
-            }
 
             // Proof of leadership (collapsible sub-group)
             RowLayout {
@@ -261,10 +256,10 @@ Rectangle {
                 Layout.leftMargin: Theme.spacing.medium
                 visible: !d.isUnparsed && d.proofExpanded
                 spacing: Theme.spacing.small
-                HashRow { label: qsTr("Leader key"); value: model.leaderKey || ""; onCopyRequested: (t) => del.copyToClipboard(t) }
                 HashRow { label: qsTr("Entropy");    value: model.entropy || "";   onCopyRequested: (t) => del.copyToClipboard(t) }
                 HashRow { label: qsTr("Proof");      value: model.proof || "";     onCopyRequested: (t) => del.copyToClipboard(t) }
-                HashRow { label: qsTr("Voucher cm"); value: model.voucherCm || ""; onCopyRequested: (t) => del.copyToClipboard(t) }
+                HashRow { label: qsTr("Reward");     value: Units.format(model.rewardValue || ""); copyable: false }
+                HashRow { label: qsTr("Reward note"); value: model.rewardCommitment || ""; onCopyRequested: (t) => del.copyToClipboard(t) }
             }
 
             // Transactions

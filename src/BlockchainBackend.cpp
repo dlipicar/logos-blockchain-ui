@@ -202,12 +202,8 @@ bool leptaFromToken(const QString& canonical, QString* lepta, QString* error)
 }
 
 // Mantle ops share one `{ opcode, payload }` wire shape, so the opcode is what
-// identifies the operation. TRANSFER matters here only because it is how a
-// mining reward reaches a wallet: the claim mints to a per-ticket key, and a
-// transfer in the same transaction moves it on.
-constexpr int kTransferOpcode = 0x00;
-constexpr int kLeaderClaimOpcode = 0x30;
-constexpr int kClaimPowRewardOpcode = 0x40;
+// identifies the operation.
+constexpr int kClaimPowRewardOpcode = 0x30;
 
 // Slots and note values cross as JSON numbers, which Qt 6 keeps as exact
 // integers — unlike toDouble(), which starts losing lepta above 2^53. Strings
@@ -2051,13 +2047,13 @@ void BlockchainBackend::refreshGenesisId()
         m_genesisId = childParent;
 }
 
-// Who the leader claims in a block pay, if any.
+// Who the mining claims in a block pay, if any.
 //
-// The claim op names its beneficiary, which is the same thing that makes a PoW
-// claim ours (see collectPowClaims in BlockModel.cpp) — but unlike PoW, the op
-// does not carry the amount. The ledger works that out when it applies the
-// claim, and only the resulting event reports it, so a match here buys an event
-// fetch rather than a finished answer.
+// The op names the key its reward is minted to. For our own claims that is a
+// reward key the node's wallet makes for each mining run, so it is one of the
+// node's known addresses, though not one of the config's. The op does not carry
+// the amount; only the event does, so a match here buys an event fetch rather
+// than a finished answer.
 //
 // Answering with the keys rather than a yes/no keeps this independent of the
 // wallet: whether a claim is *ours* is a question the caller can postpone, but
@@ -2080,93 +2076,35 @@ BlockchainBackend::claimPayeesByTx(const QJsonObject& block)
         // keyed by beneficiary instead, which the event's note names too.
         const QJsonArray ops = mantleTx.value(QStringLiteral("ops")).toArray();
 
-        bool holdsClaim = false;
         PendingBlock::TxClaim claim;
-        QStringList transferPayees;
-        QStringList beneficiaries;
-
         for (const QJsonValue opValue : ops) {
             const QJsonObject fields = opValue.toObject();
+            if (fields.value(QStringLiteral("opcode")).toInt(-1) != kClaimPowRewardOpcode)
+                continue;
             const QJsonObject payload = fields.value(QStringLiteral("payload")).toObject();
-
-            switch (fields.value(QStringLiteral("opcode")).toInt(-1)) {
-            case kLeaderClaimOpcode: {
-                // A staking reward is minted straight to the key the op names,
-                // so the op alone settles whose it is.
-                //
-                // `pk` is LeaderClaimOp's field in the node (leader_claim.rs), and
-                // the reward note is minted to it. Still reports itself if it ever
-                // comes back empty: a renamed field would otherwise read as
-                // Earned zero with nothing anywhere to say why.
-                holdsClaim = true;
-                const QString pk = normalizeHex(payload.value(QStringLiteral("pk")).toString());
-                if (pk.isEmpty()) {
-                    static bool warnedNoLeaderPayee = false;
-                    if (!warnedNoLeaderPayee) {
-                        warnedNoLeaderPayee = true;
-                        qWarning() << "Earned: leader claim op has no \"pk\" - payload keys:"
-                                   << payload.keys()
-                                   << "- staking rewards stay uncounted until this reads"
-                                      " the field the op actually uses";
-                    }
-                    break;
+            const QString pk = normalizeHex(payload.value(QStringLiteral("public_key")).toString());
+            if (pk.isEmpty()) {
+                // A renamed field would otherwise read as zero mining rewards
+                // with nothing anywhere to say why.
+                static bool warnedNoPayee = false;
+                if (!warnedNoPayee) {
+                    warnedNoPayee = true;
+                    qWarning() << "Earned: mining claim op has no \"public_key\" - payload keys:"
+                               << payload.keys();
                 }
-                if (!claim.payees.contains(pk))
-                    claim.payees << pk;
-                beneficiaries << pk;
-                break;
+                continue;
             }
-            case kClaimPowRewardOpcode: {
-                // A mining reward is minted to the per-ticket puzzle key, which is
-                // generated per solution and never matches a wallet — so
-                // attribution comes from the transfer riding with the claim, read
-                // below, rather than from the claim itself.
-                //
-                // That key is the reward note's pk (Note::new(epoch_reward,
-                // public_key) in the node), which is what matches a hashless
-                // transaction to its event.
-                holdsClaim = true;
-                const QString pk =
-                    normalizeHex(payload.value(QStringLiteral("public_key")).toString());
-                if (!pk.isEmpty())
-                    beneficiaries << pk;
-                break;
-            }
-            case kTransferOpcode:
-                // Payee keys ONLY. What these outputs are worth is not income:
-                // a claim transaction returns change to the same key it pays,
-                // so summing them counts the change as earnings. The old mining
-                // counter did exactly that, which is why its figure ran well
-                // above the wallet balance. The amount comes from the event.
-                for (const QJsonValue outValue :
-                     payload.value(QStringLiteral("outputs")).toArray()) {
-                    const QString pk = normalizeHex(
-                        outValue.toObject().value(QStringLiteral("pk")).toString());
-                    if (!pk.isEmpty() && !transferPayees.contains(pk))
-                        transferPayees << pk;
-                }
-                break;
-            default:
-                break;
-            }
-        }
-
-        if (!holdsClaim)
-            continue;
-        // A transfer riding with a claim is how a mining reward reaches us, so
-        // whoever it pays is a candidate. Change comes back to the claim address
-        // too, so every output is a candidate payee rather than just the first.
-        for (const QString& pk : transferPayees) {
             if (!claim.payees.contains(pk))
                 claim.payees << pk;
         }
+
         if (claim.payees.isEmpty())
             continue;
         if (!txHash.isEmpty()) {
             out.insert(normalizeHex(txHash), claim);
             continue;
         }
-        for (const QString& pk : beneficiaries)
+        for (const QString& pk : claim.payees)
             out.insert(beneficiaryKey(pk), claim);
     }
     return out;
@@ -2184,7 +2122,7 @@ void BlockchainBackend::noteProcessedBlock(const QString& eventJson)
     m_libSlot = std::max(m_libSlot, jsonUint(event.value(QStringLiteral("lib_slot"))));
 
     const QJsonObject block = blockFromEvent(event);
-    // Blocks carrying no reward claim of either kind are the overwhelming
+    // Blocks carrying no mining claim are the overwhelming
     // majority, and ruling them out needs no wallet keys — only the opcode.
     // That is what keeps a catch-up replay affordable: a node rebuilding its
     // chain streams its whole history past here, and all of it but the claims
@@ -2539,68 +2477,34 @@ void BlockchainBackend::recordClaimsFrom(const QString& eventsJson, const Pendin
 
     for (const QJsonValue& entry : events) {
         // Externally-tagged serde enums all the way down:
-        //   { "Tx": { tx_hash, op_id, payload: { "LeaderRewardClaimed": {...} } } }
-        // Header events sit under "Header" and are somebody else's business.
+        //   { "Tx": { tx_hash, op_id, payload: { "PoWRewardClaimed": {...} } } }
+        // Header and block events sit under "Header" and "Block" and are somebody else's business.
         const QJsonObject tx = entry.toObject().value(QStringLiteral("Tx")).toObject();
         const QJsonObject payload = tx.value(QStringLiteral("payload")).toObject();
 
-        ClaimLedger::Record record;
-        QJsonObject claimed = payload.value(QStringLiteral("LeaderRewardClaimed")).toObject();
-        if (!claimed.isEmpty()) {
-            record.kind = ClaimLedger::Kind::Staking;
-            record.nullifier = claimed.value(QStringLiteral("voucher_nullifier")).toString();
-        } else {
-            claimed = payload.value(QStringLiteral("PoWRewardClaimed")).toObject();
-            if (claimed.isEmpty())
-                continue;
-            record.kind = ClaimLedger::Kind::Mining;
-            record.nullifier = claimed.value(QStringLiteral("pow_nullifier")).toString();
-        }
+        const QJsonObject claimed =
+            payload.value(QStringLiteral("PoWRewardClaimed")).toObject();
+        if (claimed.isEmpty())
+            continue;
 
-        const QJsonObject note = claimed.value(QStringLiteral("utxo"))
-                                     .toObject()
-                                     .value(QStringLiteral("note"))
-                                     .toObject();
-        // The note's value IS the reward the chain minted, in full, for both
-        // kinds. What it cost to collect is not on the claim.
+        // Every miner on the network claims into the same blocks we do.
+        const QJsonObject note = claimed.value(QStringLiteral("note")).toObject();
+        const QString pk = normalizeHex(note.value(QStringLiteral("public_key")).toString());
+        if (!m_knownAddresses.contains(pk))
+            continue;
+        if (block.claims.contains(beneficiaryKey(pk)))
+            matchedBeneficiary = true;
+
+        ClaimLedger::Record record;
+        record.kind = ClaimLedger::Kind::Mining;
+        record.nullifier = claimed.value(QStringLiteral("pow_nullifier")).toString();
+        // The note's value IS the reward the chain minted, in full. What it cost
+        // to collect is not on the claim.
         record.value = QString::number(jsonUint(note.value(QStringLiteral("value"))));
+        record.payee = pk;
         record.blockId = block.blockId;
         record.slot = block.slot;
         record.txHash = tx.value(QStringLiteral("tx_hash")).toString();
-
-        if (record.kind == ClaimLedger::Kind::Staking) {
-            // Minted straight to the beneficiary, so the note settles whose it
-            // is. Every leader on the network claims into the same blocks we do.
-            const QString pk = normalizeHex(note.value(QStringLiteral("pk")).toString());
-            if (!m_knownAddresses.contains(pk))
-                continue;
-            if (block.claims.contains(beneficiaryKey(pk)))
-                matchedBeneficiary = true;
-            record.payee = pk;
-            // Gas for a staking claim is funded from the wallet's other notes
-            // and never comes off the reward, so nothing here can say what
-            // arrived net. Left empty; the tile says "before fees".
-        } else {
-            // The note's pk is the per-ticket puzzle key and will never be one
-            // of ours. What makes a mining claim ours is the transfer that
-            // carried it, which was read off the block when it was queued.
-            const PendingBlock::TxClaim* claim = block.claimFor(normalizeHex(record.txHash));
-            if (!claim) {
-                claim = block.claimFor(
-                    beneficiaryKey(normalizeHex(note.value(QStringLiteral("pk")).toString())));
-                matchedBeneficiary = matchedBeneficiary || claim;
-            }
-            if (!claim)
-                continue;
-            for (const QString& pk : claim->payees) {
-                if (m_knownAddresses.contains(pk)) {
-                    record.payee = pk;
-                    break;
-                }
-            }
-            if (record.payee.isEmpty())
-                continue;
-        }
 
         // add() answers false for a claim already held, but it still moves the
         // record to the block it now sits in — and that move has to reach the
@@ -2962,6 +2866,7 @@ QVariantMap BlockchainBackend::readAccountRoles(const QString& configPath)
 
     QHash<QString, QStringList> rolesByAddress;
     QHash<QString, QString> namesByAddress;
+    QSet<QString> configAddresses;
     for (const QJsonValue& entry : obj.value(QStringLiteral("accounts")).toArray()) {
         const QJsonObject account = entry.toObject();
         const QString key = account.value(QStringLiteral("public_key")).toString();
@@ -2973,11 +2878,16 @@ QVariantMap BlockchainBackend::readAccountRoles(const QString& configPath)
             roles << role.toString();
         roles.sort();
         rolesByAddress.insert(key, roles);
+        configAddresses.insert(normalizeHex(key));
 
         const QString title = account.value(QStringLiteral("title")).toString();
         if (!title.isEmpty())
             namesByAddress.insert(normalizeHex(key), title);
     }
+
+    // The wizard also reads configs that are not the node's.
+    if (toLocalPath(configPath.trimmed()) == toLocalPath(userConfig().trimmed()))
+        m_configAddresses = configAddresses;
 
     // Both, from one composition. The model is what AccountsView renders and
     // what a later node refresh keeps roles on; the returned rows are what a
@@ -3269,6 +3179,7 @@ void BlockchainBackend::refreshAccountRoles()
         return;
     const QVariantMap r = readAccountRoles(userConfig());
     if (!r.value(QStringLiteral("success")).toBool()) {
+        m_configAddresses.clear();
         qWarning() << "refreshAccountRoles: failed:"
                    << r.value(QStringLiteral("error")).toString();
     }
@@ -3628,16 +3539,17 @@ void BlockchainBackend::finishStop()
     startBlockchain();
 }
 
-void BlockchainBackend::refreshAccounts()
+std::optional<QStringList> BlockchainBackend::fetchKnownAddresses()
 {
-    if (!m_blockchainClient) return;
+    if (!m_blockchainClient)
+        return std::nullopt;
 
     const LogosResult r = result::toLogosResult(m_blockchainClient->invokeRemoteMethod(
         BLOCKCHAIN_MODULE_NAME, "wallet_get_known_addresses"));
 
     if (!r.success) {
-        qWarning() << "refreshAccounts: failed:" << r.error.toString();
-        return;
+        qWarning() << "fetchKnownAddresses: failed:" << r.error.toString();
+        return std::nullopt;
     }
 
     // The SDK marshals the JSON array into a QVariantList; rely on toList()
@@ -3656,17 +3568,39 @@ void BlockchainBackend::refreshAccounts()
         list = r.value.toStringList();
     }
 
-    qDebug() << "refreshAccounts: loaded" << list.size() << "addresses";
-
-    m_accountsModel->setAddresses(list);
-    publishAccountRows();
-
     // Node truth about which keys are ours, which is what a claim in a block is
-    // matched against. It also covers manual claims to any tracked key, not just
-    // the configured auto-claim target.
+    // matched against.
     m_knownAddresses.clear();
     for (const QString& address : list)
         m_knownAddresses.insert(normalizeHex(address));
+    return list;
+}
+
+void BlockchainBackend::refreshAccounts()
+{
+    const std::optional<QStringList> known = fetchKnownAddresses();
+    if (!known)
+        return;
+
+    // Read again here because starting the node can upgrade the config, which
+    // changes its public keys.
+    refreshAccountRoles();
+
+    // The wallet also reports the reward keys it makes for mining, one more per
+    // run. They are not accounts, and the node refuses them as auto-claim
+    // targets. Only the config tells them apart; without it, show everything.
+    QStringList list;
+    for (const QString& address : *known) {
+        if (m_configAddresses.contains(normalizeHex(address)))
+            list << address;
+    }
+    if (list.isEmpty())
+        list = *known;
+
+    qDebug() << "refreshAccounts: showing" << list.size() << "of" << known->size() << "addresses";
+
+    m_accountsModel->setAddresses(list);
+    publishAccountRows();
 
     m_balancesSampled.restart();
     QPointer<BlockchainBackend> self(this);
@@ -3710,6 +3644,11 @@ void BlockchainBackend::refreshBalancesIfStale()
 
     QPointer<BlockchainBackend> self(this);
     QTimer::singleShot(0, this, [self, addresses]() {
+        if (!self)
+            return;
+        // The node makes this run's reward key only once it is online, after
+        // refreshAccounts asked.
+        self->fetchKnownAddresses();
         if (self)
             self->fetchBalancesForAccounts(addresses);
     });
@@ -3770,9 +3709,23 @@ QVariantMap BlockchainBackend::transferFunds(
         return result::toVariantMap(result::err(amountError));
 
     QStringList senders{fromKeyHex};
-    return result::toVariantMap(result::toLogosResult(m_blockchainClient->invokeRemoteMethod(
+    const LogosResult r = result::toLogosResult(m_blockchainClient->invokeRemoteMethod(
         BLOCKCHAIN_MODULE_NAME, "wallet_transfer_funds",
-        fromKeyHex, senders, toKeyHex, amountLepta, QString())));
+        fromKeyHex, senders, toKeyHex, amountLepta, QString()));
+    if (!r.success)
+        return result::toVariantMap(r);
+
+    const QJsonObject sent = QJsonDocument::fromJson(r.value.toString().toUtf8()).object();
+    // This wallet already tracks a note it pays to one of its own keys.
+    const bool toSelf = m_knownAddresses.contains(normalizeHex(toKeyHex));
+    return result::toVariantMap(LogosResult{
+        true,
+        QVariantMap{
+            {QStringLiteral("hash"), sent.value(QStringLiteral("hash")).toString()},
+            {QStringLiteral("recipientNoteNonce"),
+             toSelf ? QString() : sent.value(QStringLiteral("recipient_note_nonce")).toString()},
+        },
+        QVariant()});
 }
 
 QVariantMap BlockchainBackend::generateConfig(
@@ -3880,28 +3833,9 @@ QString BlockchainBackend::nextNodeFolder() const
     return {};
 }
 
-QVariantMap BlockchainBackend::getNotes(QString walletAddressHex, QString optionalTipHex)
-{
-    if (!m_blockchainClient)
-        return result::toVariantMap(result::err(QStringLiteral("Module not initialized.")));
-
-    const LogosResult r = result::toLogosResult(m_blockchainClient->invokeRemoteMethod(
-        BLOCKCHAIN_MODULE_NAME, "wallet_get_notes",
-        walletAddressHex, optionalTipHex));
-    if (m_chainOnline && isEmptyAccountAnswer(r)) {
-        const QJsonObject none{{QStringLiteral("tip"), optionalTipHex},
-                               {QStringLiteral("notes"), QJsonArray()}};
-        return result::toVariantMap(LogosResult{
-            true, QString::fromUtf8(QJsonDocument(none).toJson(QJsonDocument::Compact)),
-            QVariant()});
-    }
-    return result::toVariantMap(r);
-}
-
-QVariantMap BlockchainBackend::channelDepositWithNotes(
-    QString channelIdHex, QStringList inputNoteIdHexes, QString metadataBase58,
-    QString changePublicKeyHex, QStringList fundingPublicKeyHexes,
-    QString maxTxFee, QString optionalTipHex)
+QVariantMap BlockchainBackend::channelDeposit(
+    QString channelIdHex, QString fundingPublicKeyHex, QString holderPublicKeyHex,
+    QString amountStr, QString metadataBase58, QString optionalTipHex)
 {
     if (!m_blockchainClient)
         return result::toVariantMap(result::err(QStringLiteral("Module not initialized.")));
@@ -3917,21 +3851,20 @@ QVariantMap BlockchainBackend::channelDepositWithNotes(
         metadataHex = QString::fromLatin1(bytes.toHex());
     }
 
-    // maxTxFee is canonical tokens from the view; the module takes lepta.
-    QString feeLepta;
-    QString feeError;
-    if (!leptaFromToken(maxTxFee, &feeLepta, &feeError))
-        return result::toVariantMap(result::err(feeError));
+    // amountStr is canonical tokens from the view; the module takes lepta.
+    QString amountLepta;
+    QString amountError;
+    if (!leptaFromToken(amountStr, &amountLepta, &amountError))
+        return result::toVariantMap(result::err(amountError));
 
-    // 7 positional args exceed the variadic invokeRemoteMethod overloads
+    // 6 positional args exceed the variadic invokeRemoteMethod overloads
     // (max 5), so pass them through the QVariantList form.
     QVariantList args;
-    args << channelIdHex << inputNoteIdHexes << metadataHex << changePublicKeyHex
-         << fundingPublicKeyHexes << feeLepta << optionalTipHex;
+    args << channelIdHex << fundingPublicKeyHex << holderPublicKeyHex << amountLepta
+         << metadataHex << optionalTipHex;
 
     return result::toVariantMap(result::toLogosResult(m_blockchainClient->invokeRemoteMethod(
-        BLOCKCHAIN_MODULE_NAME, QStringLiteral("channel_deposit_with_notes"),
-        args)));
+        BLOCKCHAIN_MODULE_NAME, QStringLiteral("channel_deposit"), args)));
 }
 
 void BlockchainBackend::clearBlocks()

@@ -12,7 +12,7 @@
     # (excludeSystems) is merged.
     logos-module-builder.url = "github:logos-co/logos-module-builder/feat/systems-opt-out";
     nix-bundle-lgx.url = "github:logos-co/nix-bundle-lgx";
-    blockchain_module.url = "github:logos-blockchain/logos-blockchain-module/5200372497663095cb9ba68b9b476e85a1686ed7";
+    blockchain_module.url = "github:logos-blockchain/logos-blockchain-module/9bf82c96e92bf9d3b790c2b8f1d2904d4b989ffb";
     # TODO(logos-co/logos-liblogos#219): here only to sample the node module's
     # CPU and memory. liblogos measures both already but exposes them to hosts
     # alone, so this app resolves the PID through modules_state and samples it

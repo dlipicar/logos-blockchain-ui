@@ -954,7 +954,8 @@ Rectangle {
                             root.backend.transferFunds(fromKeyHex, toKeyHex, amount),
                             function(result) {
                                 if (result.success) {
-                                    walletView.setTransferHash(result.value)
+                                    walletView.setTransferResult(
+                                        result.value.hash, result.value.recipientNoteNonce)
                                 } else {
                                     walletView.setTransferError(_d.errorText(result.error))
                                 }
@@ -963,27 +964,12 @@ Rectangle {
                         )
                     }
 
-                    onGetNotesRequested: function(addressHex, optionalTipHex) {
+                    onSubmitRequested: function(channelIdHex, fundingKeyHex, holderKeyHex, amount, metadataBase58, optionalTipHex) {
                         if (!root.backend) return
                         logos.watch(
-                            root.backend.getNotes(addressHex, optionalTipHex),
-                            function(result) {
-                                if (result.success)
-                                    walletView.setNotes(addressHex, result.value)
-                                else
-                                    walletView.setNotesError(addressHex, _d.errorText(result.error))
-                            },
-                            function(error) {
-                                walletView.setNotesError(addressHex, _d.errorText(error))
-                            }
-                        )
-                    }
-                    onSubmitRequested: function(channelIdHex, inputNoteIdHexes, metadataBase58, changePublicKeyHex, fundingPublicKeyHexes, maxTxFee, optionalTipHex) {
-                        if (!root.backend) return
-                        logos.watch(
-                            root.backend.channelDepositWithNotes(
-                                channelIdHex, inputNoteIdHexes, metadataBase58,
-                                changePublicKeyHex, fundingPublicKeyHexes, maxTxFee, optionalTipHex),
+                            root.backend.channelDeposit(
+                                channelIdHex, fundingKeyHex, holderKeyHex, amount,
+                                metadataBase58, optionalTipHex),
                             function(result) {
                                 if (result.success)
                                     walletView.setSubmitResult(true, result.value)
