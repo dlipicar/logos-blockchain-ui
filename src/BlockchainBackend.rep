@@ -212,6 +212,30 @@ class BlockchainBackend
     SLOT(QVariantMap getClaimableVouchers())
     SLOT(QVariantMap generateConfig(QString outputPath, QStringList initialPeers, int netPort, int blendPort, QString httpAddr, QString externalAddress, bool noPublicIpCheck, int deploymentMode, QString deploymentConfigPath, bool newNode))
     SLOT(QVariantMap getNotes(QString walletAddressHex, QString optionalTipHex))
+    // The channel's on-chain state, to check this build's LEZ channel exists on the
+    // network the node follows.
+    SLOT(QVariantMap getChannelState(QString channelIdHex))
+
+    // Bridge to LEZ. The whole deposit runs here: find a note worth exactly the amount
+    // (or make one with a transfer to yourself and wait for its block), then deposit it
+    // into this build's LEZ channel (lezChannelId; never one another app names). The
+    // amount-based deposit is never included (logos-blockchain#4337), hence whole notes.
+    // bridgeToLez answers at once whether it started; bridgeState reports the run:
+    // {active, step: finding|splitting|waiting|depositing|done|failed, amountLepta, to,
+    //  splitHash, hash, error}.
+    PROP(QVariantMap bridgeState READONLY)
+    SLOT(QVariantMap bridgeToLez(QString fromKeyHex, QString amount, QString depositCodeBase58, QString toLabel))
+
+    // How much one transfer can carry from an account: a transfer spends at most 32 notes
+    // (MAX_ZK_SIGNING_KEYS). noteLimits maps a watched address to
+    // {noteCount, maxOneTxLepta, limited}; it is re-read when that account's balance moves.
+    // combineNotes merges the 32 largest notes with a transfer to the same account and
+    // waits for its block; combineState reports it:
+    // {address, active, outcome: combined|fits|timeout|error, noteCount, error}.
+    PROP(QVariantMap noteLimits READONLY)
+    PROP(QVariantMap combineState READONLY)
+    SLOT(void watchNoteLimit(QString addressHex))
+    SLOT(QVariantMap combineNotes(QString addressHex))
     SLOT(QVariantMap channelDepositWithNotes(QString channelIdHex, QStringList inputNoteIdHexes, QString metadataBase58, QString changePublicKeyHex, QStringList fundingPublicKeyHexes, QString maxTxFee, QString optionalTipHex))
     // A stop the user asked for was refused. Deliberately a signal, not a state:
     // the node is still running and still catching up, so the status must keep

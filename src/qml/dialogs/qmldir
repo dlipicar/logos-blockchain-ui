@@ -1,2 +1,3 @@
 ConfigUpgradeDialog 1.0 ConfigUpgradeDialog.qml
 ResetDatabaseDialog 1.0 ResetDatabaseDialog.qml
+ReceiveAddressDialog 1.0 ReceiveAddressDialog.qml

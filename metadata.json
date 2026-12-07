@@ -17,6 +17,13 @@
     "/ip4/65.109.51.37/udp/3002/quic-v1/p2p/12D3KooWQXJavMDTRscjauFSgVAB1VLB6Rzpy2uY5SU9Tk7927tb",
     "/ip4/65.109.51.37/udp/50001/quic-v1/p2p/12D3KooWSQc7CcGtvWDPF1yCbBthFnQjprfCVHmfmNDUrSmqQsU1"
   ],
+  "provides": [
+    { "intent": "blockchain.bridge", "handoff": true },
+    { "intent": "blockchain.receive_address" }
+  ],
+  "uses": [
+    { "intent": "lez.choose_deposit_account", "cardinality": "single" }
+  ],
   "lez_channel_id": "0404040404040404040404040404040404040404040404040404040404040404",
   "nix": {
     "packages": {

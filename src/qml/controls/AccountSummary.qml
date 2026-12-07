@@ -17,6 +17,8 @@ RowLayout {
     property string address: ""
     property string balance: ""    // lepta, as the node reports it
     property bool copyable: false
+    // The balance's colour; Transfer's picker uses the accent, as the LEZ wallet does.
+    property color balanceColor: Theme.palette.text
 
     readonly property string title: keyName.length > 0 ? keyName : roleLabel
     readonly property bool titled: title.length > 0
@@ -69,5 +71,6 @@ RowLayout {
         visible: text.length > 0
         text: Units.format(root.balance)
         font.pixelSize: Theme.typography.primaryText
+        color: root.balanceColor
     }
 }

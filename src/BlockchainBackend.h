@@ -1,6 +1,10 @@
 #ifndef BLOCKCHAIN_BACKEND_H
 #define BLOCKCHAIN_BACKEND_H
 
+#include <optional>
+#include <QHash>
+#include <QSet>
+
 #include <QDateTime>
 #include <QElapsedTimer>
 #include <QHash>
@@ -111,6 +115,11 @@ public slots:
                                     QStringList fundingPublicKeyHexes,
                                     QString maxTxFee,
                                     QString optionalTipHex) override;
+    QVariantMap getChannelState(QString channelIdHex) override;
+    QVariantMap bridgeToLez(QString fromKeyHex, QString amount, QString depositCodeBase58,
+                            QString toLabel) override;
+    void watchNoteLimit(QString addressHex) override;
+    QVariantMap combineNotes(QString addressHex) override;
     QVariantMap powStartMining() override;
     QVariantMap powStopMining() override;
     QVariantMap powClaimableRewards() override;
@@ -309,6 +318,48 @@ private:
     // Consecutive probe misses. Reset by a successful probe and by any block
     // arriving, since a module pushing blocks is alive whatever the probe says.
     int m_livenessMisses = 0;
+
+    // --- Bridge to LEZ (bridgeToLez) ---
+    // One run at a time. Its inputs are fixed when it starts, so the form can change
+    // while it waits for a block.
+    struct BridgeJob {
+        QString from;
+        QString amountLepta;
+        QString metadataHex;
+        QString to;
+        QString splitHash;
+        int notePolls = 0;
+    };
+    BridgeJob m_bridgeJob;
+    QTimer* m_bridgeTimer = nullptr;
+    void setBridgeStep(const QString& step, const QVariantMap& extra = {});
+    void bridgeFindExactNote(bool firstLook);
+    void bridgeDepositNote(const QString& noteId);
+    void bridgeFail(const QString& error);
+
+    // --- Note limit (watchNoteLimit / combineNotes) ---
+    // TODO(logos-blockchain-module): read these from blockchain_module once it exposes
+    // them. The cap is MAX_ZK_SIGNING_KEYS (logos-blockchain kms/keys/src/keys/zk/public.rs).
+    static constexpr int kMaxTransferInputs = 32;
+    // Kept back from the largest notes' total to pay the fee; fees run ~0.00001.
+    static constexpr quint64 kFeeMarginLepta = 1000000;
+    // A combine is done once the note count has dropped by about the 31 notes it folds
+    // in; this much slack covers notes mined or received meanwhile.
+    static constexpr int kCombineSlack = 10;
+    // Polls of 10 s before a transfer that hasn't reached a block is reported (10 min).
+    static constexpr int kMaxBlockPolls = 60;
+    QSet<QString> m_watchedNoteLimits;
+    QHash<QString, QString> m_noteLimitBalances; // the balance each limit was read at
+    QString m_combineAddress;
+    int m_combineCountBefore = 0;
+    int m_combinePolls = 0;
+    QTimer* m_combineTimer = nullptr;
+    // The account's notes as {id, value} or nullopt when they couldn't be read.
+    std::optional<QList<QPair<QString, quint64>>> readNotes(const QString& addressHex,
+                                                             QString* error = nullptr);
+    void updateNoteLimit(const QString& addressHex);
+    void refreshWatchedNoteLimits();
+    bool checkCombined();
 
     LogosAPI* m_logosAPI = nullptr;
     LogosAPIClient* m_blockchainClient = nullptr;

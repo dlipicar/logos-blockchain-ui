@@ -7,7 +7,7 @@ import Logos.Layouts
 
 import "../controls"
 
-// Wallet section: Accounts, Transfer and Channel Deposit. Beside a list from
+// Wallet section: Accounts, Transfer, Bridge and Channel Deposit. Beside a list from
 // tablet width up; on a phone the list is the page and a section opens under
 // a "‹ Wallet" row.
 LogosSections {
@@ -26,6 +26,15 @@ LogosSections {
     // The LEZ channel a deposit can be pre-filled with, or empty when this
     // build carries none.
     property string lezChannelId: ""
+    // How much one transfer can carry (BlockchainBackend.noteLimits, combineState).
+    property var noteLimits: ({})
+    property var combineState: ({})
+    // Bridge to LEZ: the account, the channel check and the run, as BridgeView takes them.
+    property var bridgeTarget: null
+    property string bridgeTargetNote: ""
+    property string channelCheck: ""
+    property string channelCheckDetail: ""
+    property var bridgeState: ({})
 
     // ---- Requests out (the host orchestrates these) ----
     signal refreshAccountsRequested()
@@ -36,9 +45,16 @@ LogosSections {
                            var fundingPublicKeyHexes, string maxTxFee,
                            string optionalTipHex)
     signal copyToClipboard(string text)
+    signal noteLimitWanted(string addressHex)
+    signal combineRequested(string addressHex)
+    signal chooseLezAccountRequested()
+    signal channelRecheckRequested()
+    signal bridgeRequested(string fromKeyHex, string amount, string depositCode, string toLabel)
 
     // ---- Results back in ----
     function setTransferHash(hash) { transferView.setTransferHash(hash) }
+    // Opens the Bridge section (blockchain.bridge); LogosSections opens it on a phone too.
+    function showBridge() { root.currentIndex = d.bridgeIndex }
     function setTransferError(message) { transferView.setTransferError(message) }
     function setNotes(address, value) { channelDepositView.setNotes(address, value) }
     function setNotesError(address, message) {
@@ -50,9 +66,15 @@ LogosSections {
 
     // The tab already names the page; the title only labels the phone's back row.
     title: root.twoPane ? "" : qsTr("Wallet")
+    QtObject {
+        id: d
+        // Section indexes, in the order of `sections` and the stack below.
+        readonly property int bridgeIndex: 2
+    }
     sections: [
         { title: qsTr("Accounts") },
         { title: qsTr("Transfer") },
+        { title: qsTr("Bridge") },
         { title: qsTr("Channel Deposit") }
     ]
 
@@ -81,9 +103,39 @@ LogosSections {
             nodeOffReason: root.nodeOffReason
             accountRows: root.accountRows
             accountBalances: root.accountBalances
+            noteLimits: root.noteLimits
+            combineState: root.combineState
             onTransferRequested: (fromKeyHex, toKeyHex, amount) =>
                 root.transferRequested(fromKeyHex, toKeyHex, amount)
             onCopyToClipboard: (text) => root.copyToClipboard(text)
+            onNoteLimitWanted: (addressHex) => root.noteLimitWanted(addressHex)
+            onCombineRequested: (addressHex) => root.combineRequested(addressHex)
+        }
+
+        // Bridge to LEZ, apart from Transfer: its own flow (an intent, a deposit,
+        // about 10 hours to finality), with room for the way back later.
+        BridgeView {
+            id: bridgeView
+            nodeOffSeverity: root.nodeOffSeverity
+            nodeRunning: root.nodeRunning
+            nodeOffReason: root.nodeOffReason
+            accountRows: root.accountRows
+            accountBalances: root.accountBalances
+            objectName: "bridgeView"
+            lezChannel: root.lezChannelId
+            target: root.bridgeTarget
+            targetNote: root.bridgeTargetNote
+            channelCheck: root.channelCheck
+            channelCheckDetail: root.channelCheckDetail
+            bridgeState: root.bridgeState
+            noteLimits: root.noteLimits
+            combineState: root.combineState
+            onChooseAccountRequested: root.chooseLezAccountRequested()
+            onChannelRecheckRequested: root.channelRecheckRequested()
+            onBridgeRequested: (fromKeyHex, amount, depositCode, toLabel) =>
+                root.bridgeRequested(fromKeyHex, amount, depositCode, toLabel)
+            onNoteLimitWanted: (addressHex) => root.noteLimitWanted(addressHex)
+            onCombineRequested: (addressHex) => root.combineRequested(addressHex)
         }
 
         ChannelDepositView {

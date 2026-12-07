@@ -13,6 +13,7 @@ import Logos.BlockchainBackend 1.0
 import "controls"
 import "dialogs"
 import "views"
+import "DepositCode.js" as DepositCode
 
 Rectangle {
     id: root
@@ -29,8 +30,159 @@ Rectangle {
     property bool everReady: false
     onReadyChanged: if (root.ready) root.everReady = true
 
+    // --- Bridge to LEZ ------------------------------------------------------------
+    // Which LEZ account a deposit goes to. Another app can name the account (its
+    // deposit code), never the channel: a deposit only goes into this build's LEZ
+    // channel (lezChannelId), and a request naming another one is refused.
+    QtObject {
+        id: bridge
+
+        // {accountId, label, depositCode, source} or null; `source` is the host-attested
+        // name of the app that filled it in, or "" when the person picked the app.
+        property var target: null
+        property string note: ""
+        property string channelCheck: ""
+        property string channelCheckDetail: ""
+
+        readonly property string channel: root.backend ? String(root.backend.lezChannelId).toLowerCase() : ""
+
+        // Takes a LEZ account an app answered or sent. Returns "" when accepted, or why not.
+        function accept(data, source) {
+            const app = source.length > 0 ? source : qsTr("That app")
+            if (!data || typeof data !== "object")
+                return qsTr("%1 didn't give a LEZ account.").arg(app)
+            const named = String(data.channel_id || "").toLowerCase()
+            if (named.length > 0 && named !== bridge.channel)
+                return qsTr("%1 asked to deposit into a channel this version doesn't know. Nothing was filled in.").arg(app)
+            if (!DepositCode.isValid(data.deposit_code))
+                return qsTr("%1 gave a code that isn't a LEZ deposit code. Nothing was filled in.").arg(app)
+            bridge.note = ""
+            bridge.target = {
+                accountId: String(data.account_id || ""),
+                label: String(data.label || ""),
+                depositCode: String(data.deposit_code).trim(),
+                source: source
+            }
+            bridge.checkChannel()
+            return ""
+        }
+
+        function refuse(message) {
+            bridge.target = null
+            bridge.note = message
+        }
+
+        function choose() {
+            bridge.note = ""
+            if (typeof logos === "undefined" || !logos.request) {
+                bridge.note = qsTr("This Basecamp can't ask other apps (no intents).")
+                return
+            }
+            logos.request("lez.choose_deposit_account", {}, function (res) {
+                if (res && res.ok) {
+                    const why = bridge.accept(res.data, "")
+                    if (why.length > 0) bridge.refuse(why)
+                } else if (res && res.error === "unavailable") {
+                    bridge.note = qsTr("No installed app can give a LEZ account. Install LEZ Wallet from Package Manager, then try again.")
+                } else if (res && res.error !== "cancelled") {
+                    bridge.note = qsTr("That app didn't return a LEZ account (%1).").arg(res ? res.error : "")
+                }
+            })
+        }
+
+        // Is this build's channel on the network the node follows? Review waits for "ok".
+        function checkChannel() {
+            bridge.channelCheck = ""
+            bridge.channelCheckDetail = ""
+            if (!root.backend || bridge.channel.length === 0) {
+                bridge.channelCheck = "error"
+                bridge.channelCheckDetail = qsTr("this version has no LEZ channel")
+                return
+            }
+            bridge.channelCheck = "checking"
+            logos.watch(root.backend.getChannelState(bridge.channel),
+                function (result) {
+                    if (result.success && result.value && String(result.value) !== "null") {
+                        bridge.channelCheck = "ok"
+                    } else if (result.success) {
+                        bridge.channelCheck = "missing"
+                    } else {
+                        bridge.channelCheck = "error"
+                        bridge.channelCheckDetail = String(result.error || "")
+                    }
+                },
+                function (error) { bridge.channelCheck = "error"; bridge.channelCheckDetail = String(error) })
+        }
+
+        function start(fromKeyHex, amount, depositCode, toLabel) {
+            if (!root.backend) return
+            logos.watch(root.backend.bridgeToLez(fromKeyHex, amount, depositCode, toLabel),
+                function (result) {
+                    if (!result.success)
+                        bridge.note = String(result.error || qsTr("The bridge didn't start."))
+                },
+                function (error) { bridge.note = String(error) })
+        }
+    }
+
+    // blockchain.bridge: another app (the LEZ wallet) starts a bridge into one of its
+    // accounts. Opens Wallet → Bridge with that account as the recipient, marked as named
+    // by that app; the person picks the amount and confirms here. A handoff (metadata.json):
+    // the answer means "you are there", not "bridged", and nothing is sent without the review.
+    // A request naming another channel or a malformed code is refused, and the page says so.
+    function openBridge(requestId, params, requesterName) {
+        const why = bridge.accept(params, requesterName)
+        if (why.length > 0) bridge.refuse(why)
+        walletView.showBridge()
+        for (let i = 0; i < sectionTabs.count; ++i) {
+            const tab = sectionTabs.itemAt(i)
+            if (tab && tab.objectName === "tabWallet") { sectionTabs.currentIndex = i; break }
+        }
+        if (why.length > 0)
+            logos.respond(requestId, false, undefined, "bad_request")
+        else
+            logos.respond(requestId, true, {}, "")
+    }
+
+    // blockchain.receive_address: another app (the LEZ app's LEZ → L1 bridge) asks for one
+    // of this wallet's accounts. The person picks it in a dialog naming that app; the answer
+    // is {address, label}. One at a time: a newer request cancels the one waiting and
+    // reopens the dialog for itself, so an account picked for one request never answers
+    // the next.
+    QtObject {
+        id: receiveAddress
+        property string requestId: ""
+
+        function receive(reqId, requesterName) {
+            if (requestId.length > 0)
+                logos.respond(requestId, false, undefined, "cancelled")
+            requestId = reqId
+            receiveAddressDialog.ask(reqId, requesterName)
+        }
+        function finish(reqId, ok, data, error) {
+            if (reqId !== requestId) return
+            logos.respond(requestId, ok, data, error)
+            requestId = ""
+        }
+    }
+
+    ReceiveAddressDialog {
+        id: receiveAddressDialog
+        accountRows: root.backend ? root.backend.accountRows : []
+        onChosen: function (reqId, address, label) {
+            receiveAddress.finish(reqId, true, { address: address, label: label }, "")
+        }
+        onCancelled: function (reqId) { receiveAddress.finish(reqId, false, undefined, "cancelled") }
+    }
+
     Connections {
         target: logos
+        function onIntentRequested(requestId, intent, params, requesterName) {
+            if (intent === "blockchain.bridge")
+                root.openBridge(requestId, params, requesterName)
+            else if (intent === "blockchain.receive_address")
+                receiveAddress.receive(requestId, requesterName)
+        }
         function onViewModuleReadyChanged(moduleName, isReady) {
             if (moduleName === "blockchain_ui") {
                 root.ready = isReady && root.backend !== null
@@ -942,6 +1094,26 @@ Rectangle {
                     accountBalances: root.backend ? root.backend.accountBalances : ({})
                     nodeRunning: opPage.nodeRunning
                     lezChannelId: root.backend ? root.backend.lezChannelId : ""
+                    noteLimits: root.backend ? root.backend.noteLimits : ({})
+                    combineState: root.backend ? root.backend.combineState : ({})
+                    bridgeTarget: bridge.target
+                    bridgeTargetNote: bridge.note
+                    channelCheck: bridge.channelCheck
+                    channelCheckDetail: bridge.channelCheckDetail
+                    bridgeState: root.backend ? root.backend.bridgeState : ({})
+
+                    onNoteLimitWanted: function(addressHex) {
+                        if (root.backend) root.backend.watchNoteLimit(addressHex)
+                    }
+                    onCombineRequested: function(addressHex) {
+                        if (!root.backend) return
+                        logos.watch(root.backend.combineNotes(addressHex), function () {}, function () {})
+                    }
+                    onChooseLezAccountRequested: bridge.choose()
+                    onChannelRecheckRequested: bridge.checkChannel()
+                    onBridgeRequested: function(fromKeyHex, amount, depositCode, toLabel) {
+                        bridge.start(fromKeyHex, amount, depositCode, toLabel)
+                    }
 
                     onRefreshAccountsRequested: if (root.backend) root.backend.refreshAccounts()
 

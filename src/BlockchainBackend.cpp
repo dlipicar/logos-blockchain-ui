@@ -37,6 +37,8 @@
 #include <QVariant>
 
 #include <algorithm>
+#include <utility>
+#include <functional>
 #include <limits>
 
 const QString BlockchainBackend::BLOCKCHAIN_MODULE_NAME =
@@ -3247,6 +3249,7 @@ void BlockchainBackend::publishAccountBalances()
         }
     }
     setAccountBalances(balances);
+    refreshWatchedNoteLimits();
 }
 
 // The ambient one. The PoW wizard is the only other caller and an operator with
@@ -3921,6 +3924,314 @@ QVariantMap BlockchainBackend::channelDepositWithNotes(
     return result::toVariantMap(result::toLogosResult(m_blockchainClient->invokeRemoteMethod(
         BLOCKCHAIN_MODULE_NAME, QStringLiteral("channel_deposit_with_notes"),
         args)));
+}
+
+QVariantMap BlockchainBackend::getChannelState(QString channelIdHex)
+{
+    if (!m_blockchainClient)
+        return result::toVariantMap(result::err(QStringLiteral("Module not initialized.")));
+
+    // Typed client (generated from blockchain_module.lidl), so the name and arguments are
+    // checked at build time. The older calls still use invokeRemoteMethod; migrating them is
+    // a separate cleanup.
+    logos::CallError error;
+    const LogosResult r = modules().blockchain_module.get_channel_state(
+        channelIdHex.trimmed().toLower(), &error);
+    if (!error.ok())
+        return result::toVariantMap(result::err(describeCallError(error)));
+    return result::toVariantMap(r);
+}
+
+// --- Bridge to LEZ ----------------------------------------------------------------
+
+namespace {
+// What LEZ v0.4.1's bridge accepts as a deposit's metadata (borsh DepositMetadata):
+// a public account by key commitment, 01 00 00 + 32 bytes, or a PDA, 01 01 + program
+// + seed. Anything else is credited to nobody, so it is refused before it is sent.
+bool isLezDepositMetadata(const QByteArray& bytes)
+{
+    if (bytes.size() == 35)
+        return bytes.startsWith(QByteArray::fromHex("010000"));
+    if (bytes.size() == 66)
+        return bytes.startsWith(QByteArray::fromHex("0101"));
+    return false;
+}
+
+// Notes as wallet_get_notes returns them: {"notes":[{"id":…,"value":…}, …]}.
+QList<QPair<QString, quint64>> parseNotes(const QVariant& value)
+{
+    QList<QPair<QString, quint64>> notes;
+    const QJsonArray array =
+        QJsonDocument::fromJson(value.toString().toUtf8()).object().value(QStringLiteral("notes")).toArray();
+    for (const QJsonValue& v : array) {
+        const QJsonObject note = v.toObject();
+        const QJsonValue amount = note.value(QStringLiteral("value"));
+        const quint64 lepta = amount.isString() ? amount.toString().toULongLong()
+                                                : static_cast<quint64>(amount.toDouble());
+        notes.append({note.value(QStringLiteral("id")).toString(), lepta});
+    }
+    return notes;
+}
+} // namespace
+
+void BlockchainBackend::setBridgeStep(const QString& step, const QVariantMap& extra)
+{
+    QVariantMap state{
+        {QStringLiteral("active"), step != QLatin1String("done") && step != QLatin1String("failed")},
+        {QStringLiteral("step"), step},
+        {QStringLiteral("amountLepta"), m_bridgeJob.amountLepta},
+        {QStringLiteral("to"), m_bridgeJob.to},
+        {QStringLiteral("splitHash"), m_bridgeJob.splitHash},
+    };
+    for (auto it = extra.cbegin(); it != extra.cend(); ++it)
+        state.insert(it.key(), it.value());
+    setBridgeState(state);
+}
+
+void BlockchainBackend::bridgeFail(const QString& error)
+{
+    if (m_bridgeTimer)
+        m_bridgeTimer->stop();
+    setBridgeStep(QStringLiteral("failed"), {{QStringLiteral("error"), error}});
+}
+
+QVariantMap BlockchainBackend::bridgeToLez(QString fromKeyHex, QString amount,
+                                           QString depositCodeBase58, QString toLabel)
+{
+    if (!m_blockchainClient)
+        return result::toVariantMap(result::err(QStringLiteral("Module not initialized.")));
+    if (bridgeState().value(QStringLiteral("active")).toBool())
+        return result::toVariantMap(result::err(tr("A bridge is already running.")));
+    // Only the channel this build ships with: another app never chooses where a deposit goes.
+    if (lezChannelId().isEmpty())
+        return result::toVariantMap(result::err(tr("This build has no LEZ channel to bridge into.")));
+
+    bool ok = false;
+    const QByteArray metadata = decodeBase58(depositCodeBase58, &ok);
+    if (!ok || !isLezDepositMetadata(metadata))
+        return result::toVariantMap(result::err(tr("Not a LEZ deposit code.")));
+
+    QString amountLepta;
+    QString amountError;
+    if (!leptaFromToken(amount, &amountLepta, &amountError))
+        return result::toVariantMap(result::err(amountError));
+
+    m_bridgeJob = BridgeJob{normalizeHex(fromKeyHex), amountLepta,
+                            QString::fromLatin1(metadata.toHex()), toLabel, QString(), 0};
+    if (!m_bridgeTimer) {
+        m_bridgeTimer = new QTimer(this);
+        m_bridgeTimer->setSingleShot(true);
+        m_bridgeTimer->setInterval(10000);
+        connect(m_bridgeTimer, &QTimer::timeout, this, [this] { bridgeFindExactNote(false); });
+    }
+    setBridgeStep(QStringLiteral("finding"));
+    // Answer the caller first; the run reports through bridgeState.
+    QTimer::singleShot(0, this, [this] { bridgeFindExactNote(true); });
+    return result::toVariantMap(LogosResult{true, QVariant(), QVariant()});
+}
+
+// Deposits a note worth exactly the amount. With none, makes one (first look) or keeps
+// waiting for the transfer that makes it to reach a block.
+void BlockchainBackend::bridgeFindExactNote(bool firstLook)
+{
+    if (!bridgeState().value(QStringLiteral("active")).toBool())
+        return;
+    QString error;
+    const auto notes = readNotes(m_bridgeJob.from, &error);
+    if (!notes) {
+        bridgeFail(error.isEmpty() ? tr("Couldn't read this account's notes.") : error);
+        return;
+    }
+    const quint64 amount = m_bridgeJob.amountLepta.toULongLong();
+    for (const auto& note : *notes) {
+        if (note.second == amount) {
+            bridgeDepositNote(note.first);
+            return;
+        }
+    }
+    if (firstLook) {
+        // A transfer to yourself that leaves a note of exactly the amount.
+        setBridgeStep(QStringLiteral("splitting"));
+        const LogosResult r = result::toLogosResult(m_blockchainClient->invokeRemoteMethod(
+            BLOCKCHAIN_MODULE_NAME, "wallet_transfer_funds", m_bridgeJob.from,
+            QStringList{m_bridgeJob.from}, m_bridgeJob.from, m_bridgeJob.amountLepta, QString()));
+        if (!r.success) {
+            bridgeFail(r.error.toString().isEmpty() ? tr("Couldn't prepare the exact amount.")
+                                                    : r.error.toString());
+            return;
+        }
+        m_bridgeJob.splitHash = r.value.toString();
+        setBridgeStep(QStringLiteral("waiting"));
+        m_bridgeTimer->start();
+    } else if (++m_bridgeJob.notePolls >= kMaxBlockPolls) {
+        bridgeFail(tr("The exact note didn't reach a block within 10 minutes (transfer %1). "
+                      "Nothing was deposited; try again later.").arg(m_bridgeJob.splitHash));
+    } else {
+        m_bridgeTimer->start();
+    }
+}
+
+void BlockchainBackend::bridgeDepositNote(const QString& noteId)
+{
+    setBridgeStep(QStringLiteral("depositing"));
+    // Whole notes: the amount-based deposit (channel_deposit) is never included by
+    // leaders (logos-blockchain#4337). Drop this workaround when that is fixed.
+    QVariantList args;
+    args << lezChannelId().toLower() << QStringList{noteId} << m_bridgeJob.metadataHex
+         << m_bridgeJob.from << QStringList{m_bridgeJob.from}
+         << QString::number(kFeeMarginLepta) << QString();
+    const LogosResult r = result::toLogosResult(m_blockchainClient->invokeRemoteMethod(
+        BLOCKCHAIN_MODULE_NAME, QStringLiteral("channel_deposit_with_notes"), args));
+    if (!r.success) {
+        bridgeFail(r.error.toString().isEmpty() ? tr("The deposit failed.") : r.error.toString());
+        return;
+    }
+    setBridgeStep(QStringLiteral("done"), {{QStringLiteral("hash"), r.value.toString()}});
+    refreshWatchedNoteLimits();
+}
+
+// --- Note limit ---------------------------------------------------------------------
+
+std::optional<QList<QPair<QString, quint64>>> BlockchainBackend::readNotes(
+    const QString& addressHex, QString* error)
+{
+    const QVariantMap r = getNotes(addressHex, QString());
+    if (!r.value(QStringLiteral("success")).toBool()) {
+        if (error)
+            *error = r.value(QStringLiteral("error")).toString();
+        return std::nullopt;
+    }
+    return parseNotes(r.value(QStringLiteral("value")));
+}
+
+void BlockchainBackend::updateNoteLimit(const QString& addressHex)
+{
+    const auto notes = readNotes(addressHex);
+    if (!notes)
+        return;
+    QList<quint64> values;
+    for (const auto& note : *notes)
+        values.append(note.second);
+    std::sort(values.begin(), values.end(), std::greater<quint64>());
+    quint64 top = 0;
+    for (int i = 0; i < std::min<qsizetype>(values.size(), kMaxTransferInputs); ++i)
+        top += values.at(i);
+    const quint64 maxOneTx = top > kFeeMarginLepta ? top - kFeeMarginLepta : 0;
+
+    QVariantMap limits = noteLimits();
+    limits.insert(addressHex, QVariantMap{
+        {QStringLiteral("noteCount"), int(values.size())},
+        {QStringLiteral("maxOneTxLepta"), QString::number(maxOneTx)},
+        {QStringLiteral("limited"), values.size() > kMaxTransferInputs},
+    });
+    setNoteLimits(limits);
+}
+
+void BlockchainBackend::watchNoteLimit(QString addressHex)
+{
+    const QString address = normalizeHex(addressHex);
+    if (address.isEmpty() || !m_blockchainClient)
+        return;
+    m_watchedNoteLimits.insert(address);
+    m_noteLimitBalances.insert(address, accountBalances().value(address).toString());
+    updateNoteLimit(address);
+}
+
+// Called when balances are republished: a send, a bridge or a combine spent notes, so
+// an account whose balance moved has a different limit.
+void BlockchainBackend::refreshWatchedNoteLimits()
+{
+    const QVariantMap balances = accountBalances();
+    for (const QString& address : std::as_const(m_watchedNoteLimits)) {
+        const QString balance = balances.value(address).toString();
+        if (balance == m_noteLimitBalances.value(address))
+            continue;
+        m_noteLimitBalances.insert(address, balance);
+        updateNoteLimit(address);
+    }
+    if (!m_combineAddress.isEmpty())
+        checkCombined();
+}
+
+QVariantMap BlockchainBackend::combineNotes(QString addressHex)
+{
+    if (!m_blockchainClient)
+        return result::toVariantMap(result::err(QStringLiteral("Module not initialized.")));
+    const QString address = normalizeHex(addressHex);
+    if (!m_combineAddress.isEmpty())
+        return result::toVariantMap(result::err(tr("Already combining notes.")));
+
+    // Sized from the notes as they are now: a stale list can still hold notes that a
+    // bridge or send has since spent, and the wallet would then reach for hundreds of
+    // tiny notes to make up the difference.
+    m_watchedNoteLimits.insert(address);
+    updateNoteLimit(address);
+    const QVariantMap limit = noteLimits().value(address).toMap();
+    auto finish = [this, address](const QString& outcome, const QString& error = {}) {
+        m_combineAddress.clear();
+        if (m_combineTimer)
+            m_combineTimer->stop();
+        setCombineState({{QStringLiteral("address"), address},
+                         {QStringLiteral("active"), false},
+                         {QStringLiteral("outcome"), outcome},
+                         {QStringLiteral("noteCount"),
+                          noteLimits().value(address).toMap().value(QStringLiteral("noteCount"))},
+                         {QStringLiteral("error"), error}});
+    };
+    if (!limit.value(QStringLiteral("limited")).toBool()) {
+        finish(QStringLiteral("fits"));
+        return result::toVariantMap(LogosResult{true, QVariant(), QVariant()});
+    }
+
+    const LogosResult r = result::toLogosResult(m_blockchainClient->invokeRemoteMethod(
+        BLOCKCHAIN_MODULE_NAME, "wallet_transfer_funds", address, QStringList{address}, address,
+        limit.value(QStringLiteral("maxOneTxLepta")).toString(), QString()));
+    if (!r.success) {
+        finish(QStringLiteral("error"), r.error.toString());
+        return result::toVariantMap(r);
+    }
+    m_combineAddress = address;
+    m_combineCountBefore = limit.value(QStringLiteral("noteCount")).toInt();
+    m_combinePolls = 0;
+    setCombineState({{QStringLiteral("address"), address}, {QStringLiteral("active"), true}});
+    if (!m_combineTimer) {
+        m_combineTimer = new QTimer(this);
+        m_combineTimer->setInterval(10000);
+        connect(m_combineTimer, &QTimer::timeout, this, [this] {
+            if (m_combineAddress.isEmpty())
+                return;
+            updateNoteLimit(m_combineAddress);
+            if (!checkCombined() && ++m_combinePolls >= kMaxBlockPolls) {
+                const QString address = m_combineAddress;
+                m_combineAddress.clear();
+                m_combineTimer->stop();
+                setCombineState({{QStringLiteral("address"), address},
+                                 {QStringLiteral("active"), false},
+                                 {QStringLiteral("outcome"), QStringLiteral("timeout")}});
+            }
+        });
+    }
+    m_combineTimer->start();
+    return result::toVariantMap(LogosResult{true, QVariant(), QVariant()});
+}
+
+// True once the combining transfer is in a block: the note count has dropped by about
+// the notes it folded in.
+bool BlockchainBackend::checkCombined()
+{
+    const QString address = m_combineAddress;
+    if (address.isEmpty())
+        return false;
+    const int count = noteLimits().value(address).toMap().value(QStringLiteral("noteCount")).toInt();
+    if (count > m_combineCountBefore - kMaxTransferInputs + kCombineSlack)
+        return false;
+    m_combineAddress.clear();
+    m_combineTimer->stop();
+    setCombineState({{QStringLiteral("address"), address},
+                     {QStringLiteral("active"), false},
+                     {QStringLiteral("outcome"), QStringLiteral("combined")},
+                     {QStringLiteral("noteCount"), count}});
+    return true;
 }
 
 void BlockchainBackend::clearBlocks()
