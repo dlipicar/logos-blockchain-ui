@@ -79,7 +79,7 @@ Rectangle {
     readonly property bool uncertainSpendBanner:
         Boolean(backend && backend.uncertainSpendBanner)
     readonly property string lastError:
-        (backend && backend.lastError) ? String(backend.lastError) : ""
+        (backend && backend.lastError) ? _d.formatErr(backend.lastError) : ""
 
     // Derived upstream BlockchainStatus enum from `logosd`-managed `syncMode`.
     readonly property int nodeStatus: {
