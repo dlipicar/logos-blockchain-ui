@@ -6,17 +6,17 @@
         "logos-module-builder": "logos-module-builder"
       },
       "locked": {
-        "lastModified": 1796646315,
-        "narHash": "sha256-3iaZPAotbnbHe0M1h7CiFp8r4CMpIwqequ6AKOAk1DE=",
+        "lastModified": 1796646327,
+        "narHash": "sha256-knn/QKF5byAQuhsbLNswcspc+5kTImSzns+WTPLjYds=",
         "owner": "logos-blockchain",
         "repo": "logos-blockchain-module",
-        "rev": "5200372497663095cb9ba68b9b476e85a1686ed7",
+        "rev": "f753786c9f3363a7ebca0f37c296801874e59336",
         "type": "github"
       },
       "original": {
         "owner": "logos-blockchain",
         "repo": "logos-blockchain-module",
-        "rev": "5200372497663095cb9ba68b9b476e85a1686ed7",
+        "rev": "f753786c9f3363a7ebca0f37c296801874e59336",
         "type": "github"
       }
     },
@@ -222,17 +222,17 @@
         "rust-rapidsnark": "rust-rapidsnark"
       },
       "locked": {
-        "lastModified": 1796220136,
-        "narHash": "sha256-N7jDQCNcNEf1xxvHGNRSf0cDci94SJPIllmWhfONNxA=",
+        "lastModified": 1796395037,
+        "narHash": "sha256-ruvtNt7XWvSgDBe3KMPFdkxn9iuz8GUZSnOSOfG+Z/4=",
         "owner": "logos-blockchain",
         "repo": "logos-blockchain",
-        "rev": "b6ad6bdb5bf5a8f4977cbf89f610aebc213ec6cf",
+        "rev": "069f99fffa75cab26d7b8e078e9b1acf1695aae7",
         "type": "github"
       },
       "original": {
         "owner": "logos-blockchain",
         "repo": "logos-blockchain",
-        "rev": "b6ad6bdb5bf5a8f4977cbf89f610aebc213ec6cf",
+        "rev": "069f99fffa75cab26d7b8e078e9b1acf1695aae7",
         "type": "github"
       }
     },

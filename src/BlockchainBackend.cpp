@@ -2440,8 +2440,8 @@ BlockchainBackend::BlockCheck BlockchainBackend::checkBlockId(const QString& can
     if (!r.success) {
         // The module forwards the node's message but drops its NotFound code,
         // so the text is the only way to tell a missing block from a busy node
-        // (c-bindings/src/api/storage.rs). Anything unrecognised is retried.
-        return r.error.toString().contains(QStringLiteral("No block found for header id"))
+        // (nodes/node/binary/src/api/calls/blocks.rs). Anything unrecognised is retried.
+        return r.error.toString().contains(QStringLiteral("Block not found"))
                    ? BlockCheck::NotThisBlock
                    : BlockCheck::Unavailable;
     }
@@ -3724,13 +3724,16 @@ void BlockchainBackend::fetchBalancesForAccounts(const QStringList& list)
     }
 }
 
-// The node answers NotFound "Unknown wallet address." for a key of its own with
-// no notes at its tip (it drops the entry when the last note is spent), and the
-// module forwards only the text. Online, that is an empty account; before, the
-// key's funds may be in blocks the node has not applied yet.
+// The node answers NotFound "The requested address could not be found in the
+// wallet" for a key of its own with no notes at its tip (it drops the entry when
+// the last note is spent), and the module forwards only the text. Online, that
+// is an empty account; before, the key's funds may be in blocks the node has not
+// applied yet.
 static bool isEmptyAccountAnswer(const LogosResult& r)
 {
-    return !r.success && r.error.toString().contains(QStringLiteral("Unknown wallet address"));
+    return !r.success
+           && r.error.toString().contains(
+               QStringLiteral("The requested address could not be found in the wallet"));
 }
 
 QVariantMap BlockchainBackend::getBalance(QString addressHex)
