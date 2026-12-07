@@ -99,6 +99,15 @@ Item {
         }
     }
 
+    Component.onCompleted: {
+        if (root.ready && root.backend) {
+            logos.watch(root.backend.refreshOverview(), function () {}, function () {})
+            logos.watch(root.backend.refreshAccounts(), function () {}, function () {})
+            logos.watch(root.backend.refreshClaims(), function () {}, function () {})
+            logos.watch(root.backend.refreshBlend(), function () {}, function () {})
+        }
+    }
+
     // [Owner Row 99 / G761] Explicit Blend Stake-Lock Confirmation Dialog
     Dialog {
         id: blendStakeLockDialog
@@ -125,7 +134,7 @@ Item {
             Text {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
-                color: Theme.palette.textPrimary
+                color: Theme.palette.text
                 text: "In 0.4.0, blend_withdraw fails and the HTTP /sdp/withdrawal endpoint is permanently disabled. Your staked note cannot be withdrawn until a future node upgrade."
             }
             CheckBox {
@@ -174,7 +183,7 @@ Item {
         Rectangle {
             Layout.fillWidth: true
             implicitHeight: headerCol.implicitHeight + Theme.spacing.large * 2
-            radius: Theme.radius.medium
+            radius: Theme.spacing.radiusLarge
             color: Theme.palette.surface
             border.color: Theme.palette.border
 
@@ -192,7 +201,7 @@ Item {
                         text: "Logos Blockchain"
                         font.pixelSize: Theme.typography.panelTitleText
                         font.weight: Theme.typography.weightBold
-                        color: Theme.palette.textPrimary
+                        color: Theme.palette.text
                     }
 
                     Text {
@@ -206,7 +215,7 @@ Item {
 
                     Rectangle {
                         visible: root.remoteMode
-                        radius: Theme.radius.small
+                        radius: Theme.spacing.radiusSmall
                         color: Theme.palette.warning
                         implicitWidth: remLbl.implicitWidth + 16
                         implicitHeight: 24
@@ -220,7 +229,7 @@ Item {
                     }
 
                     Rectangle {
-                        radius: Theme.radius.small
+                        radius: Theme.spacing.radiusSmall
                         color: root.syncMode === "online" ? Theme.palette.success
                              : root.syncMode === "bootstrapping" ? Theme.palette.warning
                              : Theme.palette.error
@@ -251,11 +260,11 @@ Item {
                     Layout.fillWidth: true
                     spacing: Theme.spacing.large
 
-                    Text { text: "Tip Slot: " + root.tipSlot; font.family: root.monoFont; color: Theme.palette.textPrimary }
-                    Text { text: "Height: " + root.tipHeight; font.family: root.monoFont; color: Theme.palette.textPrimary }
-                    Text { text: "LIB Slot: " + root.libSlot; font.family: root.monoFont; color: Theme.palette.textPrimary }
-                    Text { text: "Epoch: " + root.currentEpoch; font.family: root.monoFont; color: Theme.palette.textPrimary }
-                    Text { text: "Peers: " + root.peersTotal; font.family: root.monoFont; color: Theme.palette.textPrimary }
+                    Text { text: "Tip Slot: " + root.tipSlot; font.family: root.monoFont; color: Theme.palette.text }
+                    Text { text: "Height: " + root.tipHeight; font.family: root.monoFont; color: Theme.palette.text }
+                    Text { text: "LIB Slot: " + root.libSlot; font.family: root.monoFont; color: Theme.palette.text }
+                    Text { text: "Epoch: " + root.currentEpoch; font.family: root.monoFont; color: Theme.palette.text }
+                    Text { text: "Peers: " + root.peersTotal; font.family: root.monoFont; color: Theme.palette.text }
                     Text {
                         text: "PoW: " + (root.powMiningActive ? "Mining" : "Idle")
                         font.family: root.monoFont
@@ -271,7 +280,7 @@ Item {
             visible: root.pendingNextStartKeyBanner
             Layout.fillWidth: true
             implicitHeight: keyBannerRow.implicitHeight + 16
-            radius: Theme.radius.small
+            radius: Theme.spacing.radiusSmall
             color: Theme.palette.warning
 
             RowLayout {
@@ -306,7 +315,7 @@ Item {
             visible: root.uncertainSpendBanner
             Layout.fillWidth: true
             implicitHeight: uncertainLbl.implicitHeight + 16
-            radius: Theme.radius.small
+            radius: Theme.spacing.radiusSmall
             color: Theme.palette.error
 
             Text {
@@ -325,7 +334,7 @@ Item {
             visible: root.statusBanner.length > 0 || root.lastError.length > 0
             Layout.fillWidth: true
             implicitHeight: statusText.implicitHeight + 12
-            radius: Theme.radius.small
+            radius: Theme.spacing.radiusSmall
             color: (root.statusIsError || root.lastError.length > 0) ? Theme.palette.error : Theme.palette.surface
             border.color: Theme.palette.border
 
@@ -334,7 +343,7 @@ Item {
                 anchors.fill: parent
                 anchors.margins: 6
                 wrapMode: Text.Wrap
-                color: (root.statusIsError || root.lastError.length > 0) ? "#ffffff" : Theme.palette.textPrimary
+                color: (root.statusIsError || root.lastError.length > 0) ? "#ffffff" : Theme.palette.text
                 text: root.statusBanner.length > 0 ? root.statusBanner : root.lastError
             }
         }
@@ -343,10 +352,10 @@ Item {
         TabBar {
             id: tabBar
             Layout.fillWidth: true
-            TabButton { text: "Explorer & Blocks" }
-            TabButton { text: "Wallet & Spends" }
+            TabButton { text: "Explorer && Blocks" }
+            TabButton { text: "Wallet && Spends" }
             TabButton { text: "Keys" }
-            TabButton { text: "Leader & PoW" }
+            TabButton { text: "Leader && PoW" }
             TabButton { text: "Blend Network" }
         }
 
@@ -388,7 +397,7 @@ Item {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     color: Theme.palette.surface
-                    radius: Theme.radius.small
+                    radius: Theme.spacing.radiusSmall
                     border.color: Theme.palette.border
 
                     ListView {
@@ -400,7 +409,7 @@ Item {
                         delegate: RowLayout {
                             width: ListView.view.width
                             spacing: Theme.spacing.medium
-                            Text { text: "Slot " + (model.slot || "0"); font.family: root.monoFont; font.weight: Theme.typography.weightBold; color: Theme.palette.textPrimary }
+                            Text { text: "Slot " + (model.slot || "0"); font.family: root.monoFont; font.weight: Theme.typography.weightBold; color: Theme.palette.text }
                             Text { text: model.isLib ? "[LIB]" : "[TIP]"; font.family: root.monoFont; color: model.isLib ? Theme.palette.success : Theme.palette.warning }
                             Text { text: model.headerIdHex || "(range block)"; font.family: root.monoFont; color: Theme.palette.textSecondary; elide: Text.ElideMiddle; Layout.fillWidth: true }
                             Text { text: String(model.txTotal || 0) + " txs"; font.family: root.monoFont; color: Theme.palette.textSecondary }
@@ -447,12 +456,12 @@ Item {
                     Rectangle {
                         SplitView.fillWidth: true
                         color: Theme.palette.surface
-                        radius: Theme.radius.small
+                        radius: Theme.spacing.radiusSmall
                         border.color: Theme.palette.border
                         ColumnLayout {
                             anchors.fill: parent
                             anchors.margins: Theme.spacing.small
-                            Text { text: "Accounts (" + (root.accountsModel ? root.accountsModel.count : 0) + ")"; font.weight: Theme.typography.weightBold; color: Theme.palette.textPrimary }
+                            Text { text: "Accounts (" + (root.accountsModel ? root.accountsModel.count : 0) + ")"; font.weight: Theme.typography.weightBold; color: Theme.palette.text }
                             ListView {
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
@@ -460,7 +469,7 @@ Item {
                                 model: root.accountsModel
                                 delegate: RowLayout {
                                     width: ListView.view.width
-                                    Text { text: model.addressHex || ""; font.family: root.monoFont; elide: Text.ElideMiddle; Layout.fillWidth: true; color: Theme.palette.textPrimary }
+                                    Text { text: model.addressHex || ""; font.family: root.monoFont; elide: Text.ElideMiddle; Layout.fillWidth: true; color: Theme.palette.text }
                                     Text { text: Units.format(String(model.balanceLepta || "0")); font.family: root.monoFont; color: Theme.palette.success }
                                     Text { text: "(" + String(model.notesTotal || 0) + " notes)"; color: Theme.palette.textSecondary }
                                 }
@@ -471,12 +480,12 @@ Item {
                     Rectangle {
                         SplitView.preferredWidth: 420
                         color: Theme.palette.surface
-                        radius: Theme.radius.small
+                        radius: Theme.spacing.radiusSmall
                         border.color: Theme.palette.border
                         ColumnLayout {
                             anchors.fill: parent
                             anchors.margins: Theme.spacing.small
-                            Text { text: "Pending Spends (Idempotency Log)"; font.weight: Theme.typography.weightBold; color: Theme.palette.textPrimary }
+                            Text { text: "Pending Spends (Idempotency Log)"; font.weight: Theme.typography.weightBold; color: Theme.palette.text }
                             ListView {
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
@@ -490,7 +499,7 @@ Item {
                                         Text {
                                             text: "[" + (model.status || "") + "] " + (model.kind || "") + " " + (model.requestIdHex || "").slice(0, 12) + "..."
                                             font.family: root.monoFont
-                                            color: model.uncertain ? Theme.palette.error : Theme.palette.textPrimary
+                                            color: model.uncertain ? Theme.palette.error : Theme.palette.text
                                             Layout.fillWidth: true
                                         }
                                         Button {
@@ -596,7 +605,7 @@ Item {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     color: Theme.palette.surface
-                    radius: Theme.radius.small
+                    radius: Theme.spacing.radiusSmall
                     border.color: Theme.palette.border
                     ListView {
                         anchors.fill: parent
@@ -605,7 +614,7 @@ Item {
                         model: root.claimsModel
                         delegate: RowLayout {
                             width: ListView.view.width
-                            Text { text: "[" + (model.kind || "") + "] " + (model.claimId || ""); font.family: root.monoFont; color: Theme.palette.textPrimary }
+                            Text { text: "[" + (model.kind || "") + "] " + (model.claimId || ""); font.family: root.monoFont; color: Theme.palette.text }
                             Text { text: model.amountLepta ? Units.format(String(model.amountLepta)) : ""; font.family: root.monoFont; color: Theme.palette.success }
                             Item { Layout.fillWidth: true }
                             Text { text: model.status || ""; color: Theme.palette.textSecondary }
@@ -622,7 +631,7 @@ Item {
                         + " | Role: " + (root.blendIsCore ? "Core Node" : "Edge")
                         + " | Min Stake: " + Units.format(root.blendMinimumStake)
                     font.family: root.monoFont
-                    color: Theme.palette.textPrimary
+                    color: Theme.palette.text
                 }
                 RowLayout {
                     Layout.fillWidth: true
