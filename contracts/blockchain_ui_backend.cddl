@@ -1,0 +1,542 @@
+; -- metadata --
+_module = "blockchain_ui_backend"
+
+; blockchain_ui_backend: Sandboxed Qt-free C++20 UI backend for Logos Blockchain
+; (`logos-blockchain-ui` v2 on `logos-core-nim` / `logos-sdk-cpp`).
+;
+; Runs inside `logos-module-host` with `placement: "sandbox"`, `permissions: []`.
+; Consumes `blockchain_module` v3 (frozen root
+; `fb776fef9a6b27cf6ecc646dbf7af82dd243321908bac4394c3a92adc5be6fc2`).
+;
+; Conformance:
+;   - [BC-C3] / IFC §1.5: All `*_event` declarations have map-valued bodies, <= 128 ASCII bytes,
+;     and carry ZERO `_sensitive` fields.
+;   - [G472] / [G763]: Every spend (`transfer_funds`, `leader_claim`, `pow_claim`,
+;     `blend_join_as_core_node`) generates a fresh CSPRNG 16-byte `request_id` and persists it in
+;     `<state_dir>/pending_spends.cbor` before calling `blockchain_module`; on `"request-interrupted"`,
+;     marks `uncertain: true` with "Spend outcome uncertain — never auto-retry with new ID" and
+;     exposes `poll_spend_status`.
+;   - [G473]: `generate_key` and `add_placed_key` latch `pending_next_start_key_banner: true`
+;     ("New key activates at next-start of blockchain_module").
+;   - [Owner Row 99 / G761]: `blend_join_as_core_node` requires `acknowledge_stake_lock_warning: true`.
+;   - [G758]: Gracefully degrades `spend`, `keys`, and `pow-mining` to read-only explorer mode
+;     when unauthorized or in `remote_mode`.
+;   - [§1A.5]: 64-bit balances, slots, heights, and stake figures are exposed as decimal `tstr`
+;     to prevent IEEE-754 53-bit precision loss in QML V4 JS.
+
+; -- common types --
+
+blockchain_ui.failure = {
+  code: tstr .size (1..64),
+  ? detail: tstr .size (1..512),
+}
+
+blockchain_ui.sync_mode = "bootstrapping" / "online" / "other" / "offline"
+blockchain_ui.key_type = "ed25519" / "zk"
+blockchain_ui.claim_kind = "leader" / "pow" / "aged-note"
+
+; -- view state (LogosCborReplica reactive properties) --
+
+blockchain_ui.get_view_state_request = {}
+
+blockchain_ui.get_view_state_response = {
+  node_version: tstr .size (0..64),
+  node_commit: tstr .size (0..64),
+  chain_id: tstr .size (0..256),
+  peer_id: tstr .size (0..128),
+  sync_mode: blockchain_ui.sync_mode,
+  tip_hash: tstr .size (0..66),
+  tip_slot: tstr .size (0..32),
+  tip_height: tstr .size (0..32),
+  lib_hash: tstr .size (0..66),
+  lib_slot: tstr .size (0..32),
+  lib_height: tstr .size (0..32),
+  peers_total: uint32,
+  connections_total: uint32,
+  discovered_peers: uint32,
+  fork_digest_hex: tstr .size (0..66),
+  genesis_time: tstr .size (0..32),
+  current_slot: tstr .size (0..32),
+  current_epoch: uint32,
+  pow_mining_active: bool,
+  pow_rewards_enabled: bool,
+  pow_auto_claim_armed: bool,
+  pow_claimable_tickets: tstr .size (0..32),
+  blend_declaration_state: tstr .size (0..32),
+  blend_is_core: bool,
+  blend_epoch_peers_healthy: tstr .size (0..32),
+  blend_minimum_stake: tstr .size (0..32),
+  remote_mode: bool,
+  can_spend: bool,
+  can_manage_keys: bool,
+  can_pow_mine: bool,
+  pending_next_start_key_banner: bool,
+  uncertain_spend_banner: bool,
+  last_error: tstr .size (0..512),
+}
+
+blockchain_ui.view_state_changed_event = {
+  ? node_version: tstr .size (0..64),
+  ? node_commit: tstr .size (0..64),
+  ? chain_id: tstr .size (0..256),
+  ? peer_id: tstr .size (0..128),
+  ? sync_mode: blockchain_ui.sync_mode,
+  ? tip_hash: tstr .size (0..66),
+  ? tip_slot: tstr .size (0..32),
+  ? tip_height: tstr .size (0..32),
+  ? lib_hash: tstr .size (0..66),
+  ? lib_slot: tstr .size (0..32),
+  ? lib_height: tstr .size (0..32),
+  ? peers_total: uint32,
+  ? connections_total: uint32,
+  ? discovered_peers: uint32,
+  ? fork_digest_hex: tstr .size (0..66),
+  ? genesis_time: tstr .size (0..32),
+  ? current_slot: tstr .size (0..32),
+  ? current_epoch: uint32,
+  ? pow_mining_active: bool,
+  ? pow_rewards_enabled: bool,
+  ? pow_auto_claim_armed: bool,
+  ? pow_claimable_tickets: tstr .size (0..32),
+  ? blend_declaration_state: tstr .size (0..32),
+  ? blend_is_core: bool,
+  ? blend_epoch_peers_healthy: tstr .size (0..32),
+  ? blend_minimum_stake: tstr .size (0..32),
+  ? remote_mode: bool,
+  ? can_spend: bool,
+  ? can_manage_keys: bool,
+  ? can_pow_mine: bool,
+  ? pending_next_start_key_banner: bool,
+  ? uncertain_spend_banner: bool,
+  ? last_error: tstr .size (0..512),
+}
+
+; -- reactive list models (lcn_ui_model.cddl + CborListSource) --
+
+blockchain_ui.account_row = {
+  address_hex: tstr .size (1..66),
+  balance_lepta: tstr .size (0..32),
+  notes_total: uint32,
+  tip_hash: tstr .size (0..66),
+  loaded: bool,
+}
+
+blockchain_ui.accounts_snapshot_request = {
+  ? offset: uint32,
+  ? limit: uint32,
+}
+
+blockchain_ui.accounts_snapshot_response = {
+  revision: uint64,
+  total: uint32,
+  rows: [* blockchain_ui.account_row],
+}
+
+blockchain_ui.accounts_delta_op =
+  { op: "reset", rows: [* blockchain_ui.account_row], total: uint32 } /
+  { op: "insert", index: uint32, rows: [* blockchain_ui.account_row] } /
+  { op: "update", index: uint32, rows: [* blockchain_ui.account_row], ? changed_fields: [* lcn_ui.field_name] } /
+  lcn_ui.remove_op
+
+blockchain_ui.accounts_delta_event = {
+  prev_revision: uint64,
+  new_revision: uint64,
+  ops: [* blockchain_ui.accounts_delta_op],
+}
+
+blockchain_ui.block_row = {
+  header_id_hex: tstr .size (0..66),
+  parent_id_hex: tstr .size (0..66),
+  slot: tstr .size (1..32),
+  tx_total: uint32,
+  is_lib: bool,
+  leader_key_hex: tstr .size (0..66),
+  unmapped: bool,
+}
+
+blockchain_ui.blocks_snapshot_request = {
+  ? offset: uint32,
+  ? limit: uint32,
+}
+
+blockchain_ui.blocks_snapshot_response = {
+  revision: uint64,
+  total: uint32,
+  rows: [* blockchain_ui.block_row],
+}
+
+blockchain_ui.blocks_delta_op =
+  { op: "reset", rows: [* blockchain_ui.block_row], total: uint32 } /
+  { op: "insert", index: uint32, rows: [* blockchain_ui.block_row] } /
+  { op: "update", index: uint32, rows: [* blockchain_ui.block_row], ? changed_fields: [* lcn_ui.field_name] } /
+  lcn_ui.remove_op
+
+blockchain_ui.blocks_delta_event = {
+  prev_revision: uint64,
+  new_revision: uint64,
+  ops: [* blockchain_ui.blocks_delta_op],
+}
+
+blockchain_ui.claim_row = {
+  claim_id: tstr .size (1..128),
+  kind: blockchain_ui.claim_kind,
+  amount_lepta: tstr .size (0..32),
+  address_hex: tstr .size (0..66),
+  nullifier_hex: tstr .size (0..66),
+  slots_until_expiry: tstr .size (0..32),
+  status: tstr .size (1..32),
+}
+
+blockchain_ui.claims_snapshot_request = {
+  ? offset: uint32,
+  ? limit: uint32,
+}
+
+blockchain_ui.claims_snapshot_response = {
+  revision: uint64,
+  total: uint32,
+  rows: [* blockchain_ui.claim_row],
+}
+
+blockchain_ui.claims_delta_op =
+  { op: "reset", rows: [* blockchain_ui.claim_row], total: uint32 } /
+  { op: "insert", index: uint32, rows: [* blockchain_ui.claim_row] } /
+  { op: "update", index: uint32, rows: [* blockchain_ui.claim_row], ? changed_fields: [* lcn_ui.field_name] } /
+  lcn_ui.remove_op
+
+blockchain_ui.claims_delta_event = {
+  prev_revision: uint64,
+  new_revision: uint64,
+  ops: [* blockchain_ui.claims_delta_op],
+}
+
+blockchain_ui.pending_spend_row = {
+  request_id_hex: tstr .size (32..32),
+  kind: tstr .size (1..32),
+  recipient_hex: tstr .size (0..66),
+  amount_lepta: tstr .size (0..32),
+  status: tstr .size (1..32),
+  tx_hash_hex: tstr .size (0..66),
+  uncertain: bool,
+  warning_message: tstr .size (0..256),
+  created_at_ms: uint64,
+}
+
+blockchain_ui.pending_spends_snapshot_request = {
+  ? offset: uint32,
+  ? limit: uint32,
+}
+
+blockchain_ui.pending_spends_snapshot_response = {
+  revision: uint64,
+  total: uint32,
+  rows: [* blockchain_ui.pending_spend_row],
+}
+
+blockchain_ui.pending_spends_delta_op =
+  { op: "reset", rows: [* blockchain_ui.pending_spend_row], total: uint32 } /
+  { op: "insert", index: uint32, rows: [* blockchain_ui.pending_spend_row] } /
+  { op: "update", index: uint32, rows: [* blockchain_ui.pending_spend_row], ? changed_fields: [* lcn_ui.field_name] } /
+  lcn_ui.remove_op
+
+blockchain_ui.pending_spends_delta_event = {
+  prev_revision: uint64,
+  new_revision: uint64,
+  ops: [* blockchain_ui.pending_spends_delta_op],
+}
+
+; -- events (all map-valued, <= 128 ASCII, zero `_sensitive` per [BC-C3]) --
+
+blockchain_ui.chain_event = {
+  kind: "progress" / "new-block" / "lib",
+  header_id_hex: tstr .size (0..66),
+  slot: tstr .size (0..32),
+  height: tstr .size (0..32),
+  tx_total: uint32,
+}
+
+blockchain_ui.error_event = {
+  code: tstr .size (1..64),
+  message: tstr .size (1..512),
+}
+
+; -- read & explorer methods --
+
+blockchain_ui.refresh_overview_request = {}
+
+blockchain_ui.refresh_overview_response =
+  {
+    chain_id: tstr .size (0..256),
+    peer_id: tstr .size (0..128),
+    sync_mode: blockchain_ui.sync_mode,
+    tip_slot: tstr .size (0..32),
+    tip_height: tstr .size (0..32),
+    lib_slot: tstr .size (0..32),
+    peers_total: uint32,
+    fork_digest_hex: tstr .size (0..66),
+    current_epoch: uint32,
+  } /
+  { failure: blockchain_ui.failure }
+
+blockchain_ui.load_blocks_request = {
+  from_slot: uint64,
+  to_slot: uint64,
+}
+
+blockchain_ui.load_blocks_response =
+  {
+    loaded_total: uint32,
+    lib_slot: tstr .size (0..32),
+    ? next_slot: tstr .size (0..32),
+  } /
+  { failure: blockchain_ui.failure }
+
+blockchain_ui.clear_blocks_request = {}
+
+blockchain_ui.clear_blocks_response = {}
+
+blockchain_ui.get_block_request = {
+  header_id_hex: tstr .size (64..66),
+}
+
+blockchain_ui.get_block_response =
+  {
+    found: bool,
+    header_id_hex: tstr .size (0..66),
+    parent_id_hex: tstr .size (0..66),
+    slot: tstr .size (0..32),
+    body_root_hex: tstr .size (0..66),
+    leader_key_hex: tstr .size (0..66),
+    tx_total: uint32,
+    uncles_total: uint32,
+  } /
+  { failure: blockchain_ui.failure }
+
+blockchain_ui.get_transaction_request = {
+  tx_hash_hex: tstr .size (64..66),
+}
+
+blockchain_ui.get_transaction_response =
+  {
+    found: bool,
+    tx_hash_hex: tstr .size (0..66),
+    fork_digest_hex: tstr .size (0..66),
+    ops_total: uint32,
+    op_kinds: [* tstr .size (1..32)],
+  } /
+  { failure: blockchain_ui.failure }
+
+blockchain_ui.get_block_events_request = {
+  header_id_hex: tstr .size (64..66),
+}
+
+blockchain_ui.block_event_summary = {
+  kind: tstr .size (1..32),
+  summary: tstr .size (0..256),
+}
+
+blockchain_ui.get_block_events_response =
+  {
+    found: bool,
+    events: [* blockchain_ui.block_event_summary],
+  } /
+  { failure: blockchain_ui.failure }
+
+blockchain_ui.set_remote_mode_request = {
+  remote_mode: bool,
+}
+
+blockchain_ui.set_remote_mode_response = {
+  remote_mode: bool,
+  can_spend: bool,
+  can_manage_keys: bool,
+  can_pow_mine: bool,
+}
+
+; -- wallet & spend idempotency ([G472] / [G763]) --
+
+blockchain_ui.refresh_accounts_request = {}
+
+blockchain_ui.refresh_accounts_response =
+  {
+    accounts_total: uint32,
+    total_balance_lepta: tstr .size (1..32),
+  } /
+  { failure: blockchain_ui.failure }
+
+blockchain_ui.wallet_note_summary = {
+  note_id_hex: tstr .size (64..66),
+  value_lepta: tstr .size (1..32),
+}
+
+blockchain_ui.get_wallet_notes_request = {
+  address_hex: tstr .size (64..66),
+  ? tip_hex: tstr .size (64..66),
+}
+
+blockchain_ui.get_wallet_notes_response =
+  {
+    found: bool,
+    tip_hash: tstr .size (0..66),
+    notes: [* blockchain_ui.wallet_note_summary],
+  } /
+  { failure: blockchain_ui.failure }
+
+blockchain_ui.transfer_funds_request = {
+  change_public_key_hex: tstr .size (64..66),
+  funding_public_keys_hex: [* tstr .size (64..66)],
+  recipient_public_key_hex: tstr .size (64..66),
+  amount_lepta: tstr .size (1..32),
+  ? tip_hex: tstr .size (64..66),
+}
+
+blockchain_ui.transfer_funds_response =
+  {
+    status: "submitted" / "interrupted",
+    request_id_hex: tstr .size (32..32),
+    ? tx_hash_hex: tstr .size (64..66),
+    uncertain: bool,
+    ? warning_message: tstr .size (1..256),
+  } /
+  { failure: blockchain_ui.failure }
+
+blockchain_ui.poll_spend_status_request = {
+  request_id_hex: tstr .size (32..32),
+}
+
+blockchain_ui.poll_spend_status_response =
+  {
+    request_id_hex: tstr .size (32..32),
+    status: tstr .size (1..32),
+    ? tx_hash_hex: tstr .size (64..66),
+    ? declaration_id_hex: tstr .size (64..66),
+    ? header_id_hex: tstr .size (64..66),
+    ? slot: tstr .size (0..32),
+    ? unlocks_at_epoch: uint32,
+    uncertain: bool,
+    ? warning_message: tstr .size (1..256),
+  } /
+  { failure: blockchain_ui.failure }
+
+; -- keys ([G473]) --
+
+blockchain_ui.generate_key_request = {
+  title: tstr .size (1..64),
+  key_type: blockchain_ui.key_type,
+}
+
+blockchain_ui.generate_key_response =
+  {
+    title: tstr .size (1..64),
+    public_key_hex: tstr .size (64..66),
+    applies: tstr .size (1..32),
+    banner_message: tstr .size (1..256),
+  } /
+  { failure: blockchain_ui.failure }
+
+blockchain_ui.add_placed_key_request = {
+  title: tstr .size (1..64),
+  key_type: blockchain_ui.key_type,
+}
+
+blockchain_ui.add_placed_key_response =
+  {
+    title: tstr .size (1..64),
+    public_key_hex: tstr .size (64..66),
+    applies: tstr .size (1..32),
+    banner_message: tstr .size (1..256),
+  } /
+  { failure: blockchain_ui.failure }
+
+blockchain_ui.dismiss_next_start_key_banner_request = {}
+
+blockchain_ui.dismiss_next_start_key_banner_response = {
+  pending_next_start_key_banner: bool,
+}
+
+; -- leader & PoW v3 ([Owner Row 95 / O4]) --
+
+blockchain_ui.refresh_claims_request = {}
+
+blockchain_ui.refresh_claims_response =
+  {
+    aged_notes_total_lepta: tstr .size (1..32),
+    vouchers_total: uint32,
+    vouchers_claimable_lepta: tstr .size (1..32),
+    pow_mining_active: bool,
+    pow_claimable_tickets: tstr .size (1..32),
+  } /
+  { failure: blockchain_ui.failure }
+
+blockchain_ui.leader_claim_request = {}
+
+blockchain_ui.leader_claim_response =
+  {
+    status: "submitted" / "interrupted",
+    request_id_hex: tstr .size (32..32),
+    ? tx_hash_hex: tstr .size (64..66),
+    uncertain: bool,
+    ? warning_message: tstr .size (1..256),
+  } /
+  { failure: blockchain_ui.failure }
+
+blockchain_ui.pow_claim_request = {
+  ? claim_address_hex: tstr .size (64..66),
+}
+
+blockchain_ui.pow_claim_response =
+  {
+    status: "submitted" / "interrupted",
+    request_id_hex: tstr .size (32..32),
+    ? tx_hash_hex: tstr .size (64..66),
+    uncertain: bool,
+    ? warning_message: tstr .size (1..256),
+  } /
+  { failure: blockchain_ui.failure }
+
+blockchain_ui.pow_start_mining_request = {}
+
+blockchain_ui.pow_start_mining_response =
+  { mining: bool } /
+  { failure: blockchain_ui.failure }
+
+blockchain_ui.pow_stop_mining_request = {}
+
+blockchain_ui.pow_stop_mining_response =
+  { mining: bool } /
+  { failure: blockchain_ui.failure }
+
+; -- Blend network ([Owner Row 99 / G761]) --
+
+blockchain_ui.refresh_blend_request = {}
+
+blockchain_ui.refresh_blend_response =
+  {
+    declaration_state: tstr .size (0..32),
+    current_epoch: uint32,
+    minimum_stake_lepta: tstr .size (0..32),
+    activation_delay_epochs: uint32,
+    withdrawal_unlock_delay_epochs: uint32,
+    node_id: tstr .size (0..128),
+    is_core: bool,
+    epoch_peers_healthy: tstr .size (0..32),
+    estimated_reward_lepta: tstr .size (0..32),
+    stake_key_hex: tstr .size (0..66),
+  } /
+  { failure: blockchain_ui.failure }
+
+blockchain_ui.blend_join_as_core_node_request = {
+  locator: tstr .size (1..512),
+  ? service_note_id_hex: tstr .size (64..66),
+  acknowledge_stake_lock_warning: bool,
+}
+
+blockchain_ui.blend_join_as_core_node_response =
+  {
+    status: "declared" / "interrupted",
+    request_id_hex: tstr .size (32..32),
+    ? declaration_id_hex: tstr .size (64..66),
+    uncertain: bool,
+    ? warning_message: tstr .size (1..256),
+  } /
+  { failure: blockchain_ui.failure }

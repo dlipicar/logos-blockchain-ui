@@ -1,34 +1,18 @@
 {
   "name": "blockchain_ui",
   "display_name": "Blockchain",
-  "version": "0.4.2",
+  "version": "0.5.0",
+  "author": "Logos Core Team",
   "type": "ui_qml",
-  "category": "blockchain",
-  "description": "Blockchain UI module for the Logos application",
-  "main": "blockchain_ui_plugin",
   "backend": "module",
+  "backend_module": "blockchain_ui_backend",
+  "placement": "sandbox",
+  "permissions": [],
+  "category": "blockchain",
+  "description": "Logos Blockchain UI for Logos Basecamp on logos-core-nim (sandboxed Qt-free C++20 backend over blockchain_module v3)",
   "icon": "src/icons/blockchain.png",
-  "view": "qml/BlockchainView.qml",
-  "codegen": { "rep": "src/BlockchainBackend.rep", "backend_class": "BlockchainBackend", "backend_header": "BlockchainBackend.h" },
-  "dependencies": [{ "name": "blockchain_module", "version": ">=0.4.0" }],
-  "bootstrap_peers": [
-    "/ip4/65.109.51.37/udp/3000/quic-v1/p2p/12D3KooWFrouXfmrR4nsLMtE7wu15DoMJ6VtoUtHinREZCvbWHar",
-    "/ip4/65.109.51.37/udp/3001/quic-v1/p2p/12D3KooWJRGau8M1rjT7R5e4YYsgdFhsMX35nRDtMwCDjxQkXAHz",
-    "/ip4/65.109.51.37/udp/3002/quic-v1/p2p/12D3KooWQXJavMDTRscjauFSgVAB1VLB6Rzpy2uY5SU9Tk7927tb",
-    "/ip4/65.109.51.37/udp/50001/quic-v1/p2p/12D3KooWSQc7CcGtvWDPF1yCbBthFnQjprfCVHmfmNDUrSmqQsU1"
-  ],
-  "lez_channel_id": "0404040404040404040404040404040404040404040404040404040404040404",
-  "nix": {
-    "packages": {
-      "build": [],
-      "runtime": ["qt6.qtdeclarative", "zstd", "abseil-cpp"]
-    },
-    "external_libraries": [{ "name": "process_stats" }],
-    "cmake": {
-      "find_packages": ["Qt6Gui"],
-      "extra_sources": [],
-      "extra_include_dirs": [],
-      "extra_link_libraries": ["Qt6::Gui"]
-    }
-  }
+  "view": "src/qml/Main.qml",
+  "dependencies": [
+    "blockchain_module"
+  ]
 }

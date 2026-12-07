@@ -1,39 +1,43 @@
-cmake_minimum_required(VERSION 3.14)
-project(BlockchainUiPlugin LANGUAGES CXX)
+cmake_minimum_required(VERSION 3.24)
+project(blockchain_ui_backend VERSION 0.5.0 LANGUAGES CXX)
 
-if(DEFINED ENV{LOGOS_MODULE_BUILDER_ROOT})
-    include($ENV{LOGOS_MODULE_BUILDER_ROOT}/cmake/LogosModule.cmake)
-else()
-    message(FATAL_ERROR "LogosModule.cmake not found. Set LOGOS_MODULE_BUILDER_ROOT.")
-endif()
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/metadata.json" METADATA_JSON)
-string(JSON MODULE_NAME GET ${METADATA_JSON} name)
+find_package(LogosSdk REQUIRED)
+find_package(LogosViewModule REQUIRED)
 
-logos_module(
-    NAME ${MODULE_NAME}
-    REP_FILE src/BlockchainBackend.rep
-    SOURCES
-        src/BlockchainBackend.h
-        src/BlockchainBackend.cpp
-        src/AccountsModel.h
-        src/AccountsModel.cpp
-        src/BlockModel.h
-        src/BlockModel.cpp
-        src/ClaimLedger.h
-        src/ClaimLedger.cpp
-        src/ClaimsModel.h
-        src/ClaimsModel.cpp
-    INCLUDE_DIRS
-        src
-    # TODO(logos-co/logos-liblogos#219): only for the node module's CPU and
-    # memory figures — the library behind liblogos's own host-side stats, used
-    # here because those stats are not exposed to modules. Goes with the flake
-    # input and the metadata.json entry when that lands.
-    EXTERNAL_LIBS
-        process_stats
-    FIND_PACKAGES
-        Qt6Gui
-    LINK_LIBRARIES
-        Qt6::Gui
+set(LOGOS_GENERATED_DIR "${CMAKE_CURRENT_SOURCE_DIR}/generated" CACHE PATH "Generated provider C++ bindings directory")
+set(LOGOS_CLIENTS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/generated-clients" CACHE PATH "Generated client C++ bindings directory")
+set(LOGOS_PLACEMENT "direct" CACHE STRING "Module placement (direct or hosted)")
+option(LOGOS_SHARED_RUNTIME "Link liblogos_sdk dynamically" OFF)
+
+add_library(blockchain_ui_backend SHARED
+    "${LOGOS_GENERATED_DIR}/blockchain_ui_backend_module.cpp"
+    src/pending_spend_store.cpp
+    src/blockchain_ui_engine.cpp
+    src/logos_blockchain_client.cpp
+    src/blockchain_ui_module.cpp
+)
+
+target_include_directories(blockchain_ui_backend PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    "${LOGOS_GENERATED_DIR}"
+    "${LOGOS_CLIENTS_DIR}"
+)
+
+target_link_libraries(blockchain_ui_backend PRIVATE
+    LogosViewModule::view_cbor
+)
+
+target_compile_options(blockchain_ui_backend PRIVATE
+    -Wall -Wextra -Wpedantic -Werror
+)
+
+logos_configure_module_target(
+    TARGET blockchain_ui_backend
+    EXPORTS_MAP "${LOGOS_GENERATED_DIR}/blockchain_ui_backend.map"
+    EXPORTS_EXP "${LOGOS_GENERATED_DIR}/blockchain_ui_backend.exp"
+    PLACEMENT "${LOGOS_PLACEMENT}"
 )
