@@ -219,13 +219,15 @@ void LogosBlockchainClient::arm_subscriptions_locked(const Route& route) {
     }
 }
 
-Result<Route> LogosBlockchainClient::ensure_route() {
+Result<Route> LogosBlockchainClient::ensure_route(bool* was_cached) {
+    if (was_cached) *was_cached = false;
     if (closed_.load(std::memory_order_acquire) || !route_set_) {
         return unexpected(Failure(ErrorCode::NotReady, "blockchain_ui_backend is stopping"));
     }
     {
         std::lock_guard<std::mutex> lock(route_mu_);
         if (route_ && route_alive_ && route_alive_->load(std::memory_order_acquire)) {
+            if (was_cached) *was_cached = true;
             return *route_;
         }
     }
@@ -237,6 +239,7 @@ Result<Route> LogosBlockchainClient::ensure_route() {
     {
         std::lock_guard<std::mutex> lock(route_mu_);
         if (route_ && route_alive_ && route_alive_->load(std::memory_order_acquire)) {
+            if (was_cached) *was_cached = true;
             return *route_;
         }
     }
@@ -298,63 +301,74 @@ void LogosBlockchainClient::invalidate_route(std::uint64_t route_id) noexcept {
 
 template <class CoreResp, class PrepareFn>
 Result<CoreResp> LogosBlockchainClient::invoke_route(PrepareFn&& prepare_fn, std::uint64_t timeout_ms) {
-    auto route = ensure_route();
-    if (!route) return unexpected(std::move(route).error());
-    const std::uint64_t rid = route->route_id();
-
-    struct WaitState {
-        std::mutex mu;
-        std::condition_variable cv;
-        bool done = false;
-        Result<CoreResp> result = unexpected(Failure(ErrorCode::Timeout, "blockchain_module call timed out"));
+    auto is_stale_route_err = [](ErrorCode c) {
+        return c == ErrorCode::NotReady || c == ErrorCode::Transport || c == ErrorCode::NotAuthorised;
     };
-    auto wait = std::make_shared<WaitState>();
 
-    BlockchainModuleClient client(*route);
-    auto prepared = prepare_fn(client, [wait](Result<CoreResp> r) {
-        {
-            std::lock_guard<std::mutex> lock(wait->mu);
-            wait->result = std::move(r);
-            wait->done = true;
-        }
-        wait->cv.notify_one();
-    });
-    if (!prepared) {
-        if (prepared.error().code == ErrorCode::NotReady || prepared.error().code == ErrorCode::Transport) {
-            invalidate_route(rid);
-        }
-        return unexpected(std::move(prepared).error());
-    }
-    if (auto sub = prepared->submit(); !sub) {
-        prepared->release();
-        if (sub.error().code == ErrorCode::NotReady || sub.error().code == ErrorCode::Transport) {
-            invalidate_route(rid);
-        }
-        return unexpected(std::move(sub).error());
-    }
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        bool was_cached = false;
+        auto route = ensure_route(&was_cached);
+        if (!route) return unexpected(std::move(route).error());
+        const std::uint64_t rid = route->route_id();
 
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms + 2000u);
-    std::unique_lock<std::mutex> lock(wait->mu);
-    while (!wait->done) {
-        const auto now = std::chrono::steady_clock::now();
-        if (closed_.load(std::memory_order_acquire) || now >= deadline) {
-            lock.unlock();
-            prepared->cancel();
+        struct WaitState {
+            std::mutex mu;
+            std::condition_variable cv;
+            bool done = false;
+            Result<CoreResp> result = unexpected(Failure(ErrorCode::Timeout, "blockchain_module call timed out"));
+        };
+        auto wait = std::make_shared<WaitState>();
+
+        BlockchainModuleClient client(*route);
+        auto prepared = prepare_fn(client, [wait](Result<CoreResp> r) {
+            {
+                std::lock_guard<std::mutex> lock(wait->mu);
+                wait->result = std::move(r);
+                wait->done = true;
+            }
+            wait->cv.notify_one();
+        });
+        if (!prepared) {
+            if (is_stale_route_err(prepared.error().code)) {
+                invalidate_route(rid);
+                if (attempt == 0 && was_cached) continue;
+            }
+            return unexpected(std::move(prepared).error());
+        }
+        if (auto sub = prepared->submit(); !sub) {
             prepared->release();
-            return closed_.load(std::memory_order_acquire)
-                       ? unexpected(Failure(ErrorCode::Cancelled, "module shutting down"))
-                       : unexpected(Failure(ErrorCode::Timeout, "blockchain_module call timed out"));
+            if (is_stale_route_err(sub.error().code)) {
+                invalidate_route(rid);
+                if (attempt == 0 && was_cached) continue;
+            }
+            return unexpected(std::move(sub).error());
         }
-        wait->cv.wait_until(lock, std::min(deadline, now + std::chrono::milliseconds(50)));
-    }
-    Result<CoreResp> out = std::move(wait->result);
-    lock.unlock();
-    prepared->release();
 
-    if (!out && (out.error().code == ErrorCode::NotReady || out.error().code == ErrorCode::Transport)) {
-        invalidate_route(rid);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms + 2000u);
+        std::unique_lock<std::mutex> lock(wait->mu);
+        while (!wait->done) {
+            const auto now = std::chrono::steady_clock::now();
+            if (closed_.load(std::memory_order_acquire) || now >= deadline) {
+                lock.unlock();
+                prepared->cancel();
+                prepared->release();
+                return closed_.load(std::memory_order_acquire)
+                           ? unexpected(Failure(ErrorCode::Cancelled, "module shutting down"))
+                           : unexpected(Failure(ErrorCode::Timeout, "blockchain_module call timed out"));
+            }
+            wait->cv.wait_until(lock, std::min(deadline, now + std::chrono::milliseconds(50)));
+        }
+        Result<CoreResp> out = std::move(wait->result);
+        lock.unlock();
+        prepared->release();
+
+        if (!out && is_stale_route_err(out.error().code)) {
+            invalidate_route(rid);
+            if (attempt == 0 && was_cached) continue;
+        }
+        return out;
     }
-    return out;
+    return unexpected(Failure(ErrorCode::NotReady, "blockchain_module route unavailable"));
 }
 
 // --- Read & Explorer ---

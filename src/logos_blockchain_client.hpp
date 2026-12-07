@@ -77,7 +77,7 @@ public:
                                                   const std::optional<Bytes32>& service_note_id) override;
 
 private:
-    ::logos::sdk::Result<::logos::sdk::Route> ensure_route();
+    ::logos::sdk::Result<::logos::sdk::Route> ensure_route(bool* was_cached = nullptr);
     void invalidate_route(std::uint64_t route_id) noexcept;
     void arm_subscriptions_locked(const ::logos::sdk::Route& route);
     void clear_subscriptions_locked() noexcept;
