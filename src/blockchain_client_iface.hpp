@@ -18,6 +18,10 @@ struct ClientError {
     std::string code;
     std::string detail;
     bool unauthorized = false;
+    // The answer does not prove that the call did not run: TIMEOUT, CANCELLED and TRANSPORT_ERROR
+    // (INTERFACE l.2024-2026), and MODULE_ERROR, which the provider gave after it started. A spend
+    // answered this way may have happened (G472, G763).
+    bool outcome_unknown = false;
 };
 
 template <class T>
@@ -34,9 +38,12 @@ struct ClientResult {
         return r;
     }
 
-    static ClientResult failure(std::string code, std::string detail = {}, bool unauthorized = false) {
+    static ClientResult failure(std::string code,
+                                std::string detail = {},
+                                bool unauthorized = false,
+                                bool outcome_unknown = false) {
         ClientResult r;
-        r.error = ClientError{std::move(code), std::move(detail), unauthorized};
+        r.error = ClientError{std::move(code), std::move(detail), unauthorized, outcome_unknown};
         return r;
     }
 };

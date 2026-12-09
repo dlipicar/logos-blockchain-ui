@@ -72,7 +72,8 @@ std::string sdk_error_code_to_str(ErrorCode code) {
 template <class T>
 ClientResult<T> from_sdk_failure(const Failure& f) {
     const bool unauth = (f.code == ErrorCode::NotAuthorised);
-    return ClientResult<T>::failure(sdk_error_code_to_str(f.code), f.message.value_or(""), unauth);
+    return ClientResult<T>::failure(sdk_error_code_to_str(f.code), f.message.value_or(""), unauth,
+                                    sdk_failure_outcome_unknown(f.code));
 }
 
 template <class Out, class CoreResp, class ExtractOk>

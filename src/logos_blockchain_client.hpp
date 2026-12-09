@@ -21,6 +21,23 @@ inline constexpr std::array<std::uint8_t, 32> kFrozenBlockchainModuleV3Root{{
     0xd2, 0x43, 0x32, 0x19, 0x08, 0xba, 0xc4, 0x39, 0x4c, 0x3a, 0x92, 0xad, 0xc5, 0xbe, 0x6f, 0xc2,
 }};
 
+// Whether an SDK-level failure leaves open that blockchain_module ran the call (INTERFACE
+// l.2024-2026, G472). A cancel or timeout does not wait for the provider, a binding failure does
+// not prove that it did not run, and a module error comes from the provider itself. The other codes
+// are answered before dispatch: not ready, not authorised, invalid parameters, no such method,
+// another version.
+inline bool sdk_failure_outcome_unknown(::logos::sdk::ErrorCode code) noexcept {
+    switch (code) {
+        case ::logos::sdk::ErrorCode::Timeout:
+        case ::logos::sdk::ErrorCode::Cancelled:
+        case ::logos::sdk::ErrorCode::Transport:
+        case ::logos::sdk::ErrorCode::Module:
+            return true;
+        default:
+            return false;
+    }
+}
+
 class LogosBlockchainClient final : public IBlockchainClient {
 public:
     explicit LogosBlockchainClient(const ::logos::sdk::Services& services,

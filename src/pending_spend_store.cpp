@@ -2,11 +2,15 @@
 
 #include <logos/sdk/cbor.hpp>
 
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <random>
 #include <utility>
+
+#include <fcntl.h>
+#include <unistd.h>
 
 #if defined(__APPLE__)
 #include <stdlib.h>
@@ -133,14 +137,34 @@ bool PendingSpendStore::save(const std::vector<PendingSpendRecord>& records) con
 
     const auto encoded = cbor::encode(cbor::Value::array(std::move(arr)));
     const std::string tmp_path = *file_path_ + ".tmp";
-    {
-        std::ofstream out(tmp_path, std::ios::binary | std::ios::trunc);
-        if (!out) return false;
-        out.write(reinterpret_cast<const char*>(encoded.data()), static_cast<std::streamsize>(encoded.size()));
-        out.flush();
-        if (!out.good()) return false;
+    // An uncertain spend must survive a crash or power loss, or the next start shows no warning
+    // (G472, G763): the copy is synced before the rename and the directory after it. 0600, since
+    // the records name recipients and amounts.
+    const int fd = ::open(tmp_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    if (fd < 0) return false;
+    std::size_t off = 0;
+    while (off < encoded.size()) {
+        const ssize_t n = ::write(fd, encoded.data() + off, encoded.size() - off);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) {
+            ::close(fd);
+            return false;
+        }
+        off += static_cast<std::size_t>(n);
     }
-    return std::rename(tmp_path.c_str(), file_path_->c_str()) == 0;
+    if (::fsync(fd) != 0) {
+        ::close(fd);
+        return false;
+    }
+    if (::close(fd) != 0) return false;
+    if (std::rename(tmp_path.c_str(), file_path_->c_str()) != 0) return false;
+    const auto slash = file_path_->find_last_of('/');
+    const std::string dir = (slash == std::string::npos) ? std::string(".") : file_path_->substr(0, slash + 1);
+    const int dfd = ::open(dir.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (dfd < 0) return false;
+    const bool synced = (::fsync(dfd) == 0);
+    ::close(dfd);
+    return synced;
 }
 
 }  // namespace blockchain_ui_backend

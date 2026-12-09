@@ -103,6 +103,9 @@ public:
     static std::optional<Bytes32> parse_hex32(std::string_view hex);
     static std::optional<RequestId16> parse_hex16(std::string_view hex);
     static std::optional<std::uint64_t> parse_decimal_u64(std::string_view text);
+    // [G472]/[G763] Whether a spend's failed answer leaves open that it spent: anything but the
+    // module's own `failed { code }` and a refusal before the call ran.
+    static bool spend_outcome_unknown(const ClientError& err);
 
 private:
     static ::blockchain_ui::Sync_mode parse_sync_mode(const std::string& s) noexcept;
@@ -119,6 +122,8 @@ private:
                                      const std::string& warning_message);
     void persist_pending_spends_locked() const;
     void recompute_uncertain_banner_locked(::blockchain_ui::View_state_changed_event& ev);
+    // Records the spend as uncertain (never failed), raises the banner and tells the view.
+    void mark_spend_uncertain(const std::string& request_id_hex);
     void emit_view_state(const ::blockchain_ui::View_state_changed_event& ev) const;
     void emit_error(const std::string& code, const std::string& message) const;
 

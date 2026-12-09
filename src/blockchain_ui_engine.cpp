@@ -276,6 +276,24 @@ void BlockchainUiEngine::recompute_uncertain_banner_locked(::blockchain_ui::View
     }
 }
 
+bool BlockchainUiEngine::spend_outcome_unknown(const ClientError& err) {
+    // `request-interrupted`: the module cannot know the outcome (G763). `request-in-flight`: the
+    // same id is still running, which the client's retry of a lost answer meets.
+    return err.outcome_unknown || err.code == "request-interrupted" || err.code == "request-in-flight";
+}
+
+void BlockchainUiEngine::mark_spend_uncertain(const std::string& request_id_hex) {
+    ::blockchain_ui::View_state_changed_event ev;
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        update_pending_spend_locked(request_id_hex, "interrupted", "", true, std::string(kUncertainSpendWarning));
+        recompute_uncertain_banner_locked(ev);
+        state_.last_error = std::string(kUncertainSpendWarning);
+        ev.last_error = state_.last_error;
+    }
+    emit_view_state(ev);
+}
+
 void BlockchainUiEngine::record_pending_spend_locked(const PendingSpendRecord& rec) {
     pending_spends_.push_front(to_pending_row(rec));
     if (pending_spends_.size() > kMaxPendingSpends) {
@@ -751,19 +769,10 @@ void BlockchainUiEngine::emit_error(const std::string& code, const std::string& 
 
     auto res = client_->transfer_funds(request_id, tip, *change_pk, funding_pks, *recip_pk, *amount);
     if (!res) {
-        // [G763] Critical idempotency handling for `"request-interrupted"`
-        if (res.error->code == "request-interrupted") {
-            ::blockchain_ui::View_state_changed_event ev;
-            {
-                std::lock_guard<std::mutex> lock(mu_);
-                update_pending_spend_locked(req_id_hex, "interrupted", "", true,
-                                            std::string(kUncertainSpendWarning));
-                recompute_uncertain_banner_locked(ev);
-                state_.last_error = std::string(kUncertainSpendWarning);
-                ev.last_error = state_.last_error;
-            }
-            emit_view_state(ev);
-
+        // [G472]/[G763] A spend that may have happened is uncertain, never failed: the user checks
+        // its status instead of paying again under a new id.
+        if (spend_outcome_unknown(*res.error)) {
+            mark_spend_uncertain(req_id_hex);
             return build_ok<::blockchain_ui::Transfer_funds_response>([&](auto& ok) {
                 ok.status = ::blockchain_ui::Transfer_funds_response_AR_Map_request_id_hex_status_uncertain_Status::Interrupted;
                 ok.request_id_hex = req_id_hex;
@@ -816,14 +825,24 @@ void BlockchainUiEngine::emit_error(const std::string& code, const std::string& 
 
     const auto& st = *res.value;
     const std::string rid_hex = bytes_to_hex(rid->data(), rid->size());
-    const bool uncertain = (st.status == "interrupted");
-    const std::string warning = uncertain ? std::string(kUncertainSpendWarning) : std::string{};
     const std::string tx_hex = st.tx_hash ? bytes_to_hex(st.tx_hash->data(), st.tx_hash->size()) : std::string{};
 
     ::blockchain_ui::View_state_changed_event ev;
     bool state_changed = false;
+    bool uncertain = (st.status == "interrupted");
     {
         std::lock_guard<std::mutex> lock(mu_);
+        // [G472] `unknown` does not settle a spend already uncertain: the module forgets a finished
+        // record after ten minutes, so only the chain can tell.
+        if (st.status == "unknown") {
+            for (const auto& r : pending_spends_.rows()) {
+                if (r.request_id_hex == rid_hex) {
+                    uncertain = uncertain || r.uncertain;
+                    break;
+                }
+            }
+        }
+        const std::string warning = uncertain ? std::string(kUncertainSpendWarning) : std::string{};
         update_pending_spend_locked(rid_hex, st.status, tx_hex, uncertain, warning);
         const bool before = state_.uncertain_spend_banner;
         recompute_uncertain_banner_locked(ev);
@@ -842,7 +861,7 @@ void BlockchainUiEngine::emit_error(const std::string& code, const std::string& 
         if (st.slot) ok.slot = std::to_string(*st.slot);
         ok.unlocks_at_epoch = st.unlocks_at_epoch;
         ok.uncertain = uncertain;
-        if (!warning.empty()) ok.warning_message = warning;
+        if (uncertain) ok.warning_message = std::string(kUncertainSpendWarning);
     });
 }
 
@@ -1053,14 +1072,8 @@ void BlockchainUiEngine::emit_error(const std::string& code, const std::string& 
 
     auto res = client_->leader_claim(request_id);
     if (!res) {
-        if (res.error->code == "request-interrupted") {
-            ::blockchain_ui::View_state_changed_event ev;
-            {
-                std::lock_guard<std::mutex> lock(mu_);
-                update_pending_spend_locked(req_id_hex, "interrupted", "", true, std::string(kUncertainSpendWarning));
-                recompute_uncertain_banner_locked(ev);
-            }
-            emit_view_state(ev);
+        if (spend_outcome_unknown(*res.error)) {  // [G472]/[G763]
+            mark_spend_uncertain(req_id_hex);
             return build_ok<::blockchain_ui::Leader_claim_response>([&](auto& ok) {
                 ok.status = decltype(ok.status)::Interrupted;
                 ok.request_id_hex = req_id_hex;
@@ -1115,14 +1128,8 @@ void BlockchainUiEngine::emit_error(const std::string& code, const std::string& 
 
     auto res = client_->pow_claim(request_id, claim_addr);
     if (!res) {
-        if (res.error->code == "request-interrupted") {
-            ::blockchain_ui::View_state_changed_event ev;
-            {
-                std::lock_guard<std::mutex> lock(mu_);
-                update_pending_spend_locked(req_id_hex, "interrupted", "", true, std::string(kUncertainSpendWarning));
-                recompute_uncertain_banner_locked(ev);
-            }
-            emit_view_state(ev);
+        if (spend_outcome_unknown(*res.error)) {  // [G472]/[G763]
+            mark_spend_uncertain(req_id_hex);
             return build_ok<::blockchain_ui::Pow_claim_response>([&](auto& ok) {
                 ok.status = decltype(ok.status)::Interrupted;
                 ok.request_id_hex = req_id_hex;
@@ -1310,14 +1317,8 @@ void BlockchainUiEngine::emit_error(const std::string& code, const std::string& 
 
     auto res = client_->blend_join_as_core_node(request_id, req.locator, note_id);
     if (!res) {
-        if (res.error->code == "request-interrupted") {
-            ::blockchain_ui::View_state_changed_event ev;
-            {
-                std::lock_guard<std::mutex> lock(mu_);
-                update_pending_spend_locked(req_id_hex, "interrupted", "", true, std::string(kUncertainSpendWarning));
-                recompute_uncertain_banner_locked(ev);
-            }
-            emit_view_state(ev);
+        if (spend_outcome_unknown(*res.error)) {  // [G472]/[G763]
+            mark_spend_uncertain(req_id_hex);
             return build_ok<::blockchain_ui::Blend_join_as_core_node_response>([&](auto& ok) {
                 ok.status = decltype(ok.status)::Interrupted;
                 ok.request_id_hex = req_id_hex;

@@ -6,7 +6,8 @@
 //      (`fb776fef9a6b27cf6ecc646dbf7af82dd243321908bac4394c3a92adc5be6fc2`).
 //   2. CSPRNG 16-byte `request_id` generation, `<state_dir>/pending_spends.cbor` persistence & reload
 //      across restart, `"request-interrupted"` -> `uncertain: true` + banner + `poll_spend_status`
-//      recovery ([G472] / [G763]).
+//      recovery ([G472] / [G763]); every answer that does not prove nothing was spent (timeout,
+//      cancel, transport, module error, request-in-flight) is uncertain, never failed (I-4).
 //   3. `[Owner Row 99 / G761]` `blend_join_as_core_node` `acknowledge_stake_lock_warning` guard.
 //   4. `[G473]` `generate_key` / `add_placed_key` `pending_next_start_key_banner` latch.
 //   5. `[Owner Row 95 / O4]` `refresh_claims`, `leader_claim`, `pow_claim`, `pow_start_mining`,
@@ -108,6 +109,13 @@ public:
     blockchain_ui_backend::BlockchainEventSink sink;
     bool interrupt_next_transfer = false;
     bool refuse_spend_unauthorized = false;
+    // The answer the next spend gets, whichever method it is.
+    std::optional<blockchain_ui_backend::ClientError> fail_next_spend;
+    R<Bytes32> take_spend_failure() {
+        auto e = std::move(*fail_next_spend);
+        fail_next_spend.reset();
+        return R<Bytes32>::failure(e.code, e.detail, e.unauthorized, e.outcome_unknown);
+    }
     bool mining = false;
     int blend_join_calls = 0;
     std::vector<RequestId16> seen_request_ids;
@@ -211,6 +219,7 @@ public:
                               const Bytes32&,
                               std::uint64_t) override {
         seen_request_ids.push_back(request_id);
+        if (fail_next_spend) return take_spend_failure();
         if (refuse_spend_unauthorized) {
             return R<Bytes32>::failure("not-authorised", "spend grant missing", true);
         }
@@ -276,11 +285,13 @@ public:
 
     R<Bytes32> leader_claim(const RequestId16& request_id) override {
         seen_request_ids.push_back(request_id);
+        if (fail_next_spend) return take_spend_failure();
         return R<Bytes32>::success(make_bytes32(0xdd));
     }
 
     R<Bytes32> pow_claim(const RequestId16& request_id, const std::optional<Bytes32>&) override {
         seen_request_ids.push_back(request_id);
+        if (fail_next_spend) return take_spend_failure();
         return R<Bytes32>::success(make_bytes32(0xde));
     }
 
@@ -320,6 +331,7 @@ public:
                                        const std::optional<Bytes32>&) override {
         ++blend_join_calls;
         seen_request_ids.push_back(request_id);
+        if (fail_next_spend) return take_spend_failure();
         return R<Bytes32>::success(make_bytes32(0xf1));
     }
 };
@@ -560,6 +572,178 @@ void test_engine_and_spend_idempotency() {
     std::filesystem::remove_all(tmp_dir);
 }
 
+// [G472]/[G763] I-4: an answer that does not prove that nothing was spent is uncertain, never
+// failed, for every spend method; the user is told to check the status, not to pay again.
+void test_uncertain_spend_answers() {
+    std::cout << "[2b/4] Testing uncertain spend answers (timeout, cancel, transport, module error, G472)...\n";
+    using namespace blockchain_ui_backend;
+    using ::logos::sdk::ErrorCode;
+
+    // The client's classification of SDK-level failures (INTERFACE l.2024-2026).
+    CHECK(sdk_failure_outcome_unknown(ErrorCode::Timeout));
+    CHECK(sdk_failure_outcome_unknown(ErrorCode::Cancelled));
+    CHECK(sdk_failure_outcome_unknown(ErrorCode::Transport));
+    CHECK(sdk_failure_outcome_unknown(ErrorCode::Module));
+    CHECK(!sdk_failure_outcome_unknown(ErrorCode::NotReady));
+    CHECK(!sdk_failure_outcome_unknown(ErrorCode::NotAuthorised));
+    CHECK(!sdk_failure_outcome_unknown(ErrorCode::InvalidParams));
+    CHECK(!sdk_failure_outcome_unknown(ErrorCode::MethodNotFound));
+    CHECK(!sdk_failure_outcome_unknown(ErrorCode::VersionMismatch));
+
+    const auto tmp_dir = std::filesystem::temp_directory_path() / "lcn_blockchain_ui_uncertain_test";
+    std::filesystem::remove_all(tmp_dir);
+    std::filesystem::create_directories(tmp_dir);
+
+    auto mock = std::make_shared<MockBlockchainClient>();
+    BlockchainUiEngine engine(mock, {}, tmp_dir.string());
+
+    const std::string pk1 = BlockchainUiEngine::bytes_to_hex(make_bytes32(0x11).data(), 32u);
+    const std::string pk2 = BlockchainUiEngine::bytes_to_hex(make_bytes32(0x22).data(), 32u);
+
+    // Each spend method, answered with `err`: returns (uncertain, failure code or "").
+    struct Outcome {
+        bool ok = false;
+        bool uncertain = false;
+        std::string request_id_hex;
+        std::string failure_code;
+    };
+    auto run = [&](int method, const ClientError& err) {
+        mock->fail_next_spend = err;
+        Outcome o;
+        auto take = [&](const auto& resp) {
+            std::visit(
+                [&](const auto& arm) {
+                    if constexpr (HasFailureField<std::decay_t<decltype(arm)>>) {
+                        o.failure_code = arm.failure.code;
+                    } else {
+                        o.ok = true;
+                        o.uncertain = arm.uncertain;
+                        o.request_id_hex = arm.request_id_hex;
+                        if (arm.uncertain) CHECK(arm.warning_message.has_value());
+                    }
+                },
+                resp.arm);
+        };
+        switch (method) {
+            case 0: {
+                ::blockchain_ui::Transfer_funds_request treq;
+                treq.change_public_key_hex = pk1;
+                treq.funding_public_keys_hex = {pk1};
+                treq.recipient_public_key_hex = pk2;
+                treq.amount_lepta = "700";
+                take(engine.transfer_funds(treq));
+                break;
+            }
+            case 1: take(engine.leader_claim()); break;
+            case 2: take(engine.pow_claim({std::nullopt})); break;
+            default: {
+                ::blockchain_ui::Blend_join_as_core_node_request breq;
+                breq.locator = "/ip4/1.2.3.4/udp/3000/quic-v1";
+                breq.acknowledge_stake_lock_warning = true;
+                take(engine.blend_join_as_core_node(breq));
+                break;
+            }
+        }
+        CHECK(!mock->fail_next_spend.has_value());  // the method reached the module
+        return o;
+    };
+    auto row_for = [&](const std::string& rid) {
+        const auto snap = engine.pending_spends_snapshot({});
+        for (const auto& r : snap.rows) {
+            if (r.request_id_hex == rid) return r;
+        }
+        std::cerr << "no pending row for " << rid << "\n";
+        std::abort();
+    };
+
+    const std::vector<ClientError> uncertain_answers{
+        {"timed-out", "blockchain_module call timed out", false, true},
+        {"cancelled", "module shutting down", false, true},
+        {"transport", "session lost", false, true},
+        {"module-error", "handler failed", false, true},
+        {"request-interrupted", "the node restarted mid-spend", false, false},
+        {"request-in-flight", "the same id is still running", false, false},
+    };
+    for (int method = 0; method < 4; ++method) {
+        for (const auto& err : uncertain_answers) {
+            const Outcome o = run(method, err);
+            CHECK(o.ok);
+            CHECK(o.uncertain);
+            CHECK(o.failure_code.empty());
+            const auto row = row_for(o.request_id_hex);
+            CHECK(row.uncertain);
+            CHECK(row.status == "interrupted");
+            CHECK(row.status != "failed");
+            CHECK(row.warning_message == kUncertainSpendWarning);
+            CHECK(engine.get_view_state().uncertain_spend_banner);
+        }
+    }
+
+    // A refusal that proves nothing was spent still fails, and the row says so. The module's own
+    // `cancelled` (a `failed { code }` arm) is one of them; the SDK's CANCELLED is not.
+    const std::vector<ClientError> failed_answers{
+        {"spend-refused", "insufficient funds", false, false},
+        {"cancelled", "cancelled before the library call", false, false},
+        {"busy", "spend table full", false, false},
+        {"request-id-reused", "another digest", false, false},
+        {"not-ready", "route unavailable", false, false},
+        {"invalid-argument", "bad request", false, false},
+    };
+    for (int method = 0; method < 4; ++method) {
+        for (const auto& err : failed_answers) {
+            const Outcome o = run(method, err);
+            CHECK(!o.ok);
+            CHECK(o.failure_code == err.code);
+        }
+    }
+    {
+        const auto snap = engine.pending_spends_snapshot({});
+        std::size_t failed = 0;
+        for (const auto& r : snap.rows) {
+            if (r.status == "failed") {
+                ++failed;
+                CHECK(!r.uncertain);
+            }
+        }
+        CHECK(failed == 4u * failed_answers.size());
+    }
+
+    // A timed-out transfer: the record survives a restart as uncertain, and a later `unknown`
+    // from spend_status does not settle it (the module forgets finished records, G472).
+    const Outcome timed_out = run(0, {"timed-out", "lost answer", false, true});
+    CHECK(timed_out.ok && timed_out.uncertain);
+    {
+        BlockchainUiEngine reloaded(mock, {}, tmp_dir.string());
+        bool found = false;
+        for (const auto& r : reloaded.pending_spends_snapshot({}).rows) {
+            if (r.request_id_hex == timed_out.request_id_hex) {
+                found = true;
+                CHECK(r.uncertain && r.status == "interrupted");
+            }
+        }
+        CHECK(found);
+        CHECK(reloaded.get_view_state().uncertain_spend_banner);
+        with_ok(reloaded.poll_spend_status({timed_out.request_id_hex}), [](const auto& ok) {
+            CHECK(ok.status == "unknown");
+            CHECK(ok.uncertain);
+            CHECK(ok.warning_message.has_value());
+        });
+        CHECK(reloaded.get_view_state().uncertain_spend_banner);
+    }
+
+    // The store is private and written through a synced copy: no `.tmp` is left behind.
+    {
+        const auto store = tmp_dir / "pending_spends.cbor";
+        CHECK(std::filesystem::exists(store));
+        CHECK(!std::filesystem::exists(tmp_dir / "pending_spends.cbor.tmp"));
+        const auto perms = std::filesystem::status(store).permissions();
+        CHECK((perms & (std::filesystem::perms::group_all | std::filesystem::perms::others_all)) ==
+              std::filesystem::perms::none);
+    }
+
+    std::filesystem::remove_all(tmp_dir);
+}
+
 void test_csprng_uniqueness() {
     std::cout << "[3/4] Testing CSPRNG 16-byte request_id uniqueness...\n";
     auto id1 = blockchain_ui_backend::generate_csprng_request_id();
@@ -712,6 +896,7 @@ void test_c_abi_dlopen_contract(const char* lib_path) {
 int main(int argc, char** argv) {
     test_frozen_blockchain_v3_root();
     test_engine_and_spend_idempotency();
+    test_uncertain_spend_answers();
     test_csprng_uniqueness();
     if (argc >= 2) {
         test_c_abi_dlopen_contract(argv[1]);
