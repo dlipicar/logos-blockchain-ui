@@ -1,7 +1,7 @@
 #include "logos_blockchain_client.hpp"
 
 #include "blockchain_module_client.hpp"
-#include "blockchain_module_schema.hpp"
+#include "route_retry.hpp"
 
 #include <logos/sdk/cbor.hpp>
 #include <logos/sdk/codec.hpp>
@@ -9,16 +9,12 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
-#include <random>
 #include <string_view>
 #include <type_traits>
 #include <utility>
 #include <variant>
 
 namespace blockchain_ui_backend {
-
-static_assert(::logos::sdk::gen::doc_blockchain::document.root == kFrozenBlockchainModuleV3Root,
-              "blockchain_module v3 root must match frozen fb776fef9a6b27cf6ecc646dbf7af82dd243321908bac4394c3a92adc5be6fc2");
 
 namespace {
 
@@ -135,10 +131,7 @@ BlockEventSummaryDto summarize_block_event(const ::blockchain::Block_event_item&
 }  // namespace
 
 LogosBlockchainClient::LogosBlockchainClient(const Services& services, std::uint64_t call_timeout_ms)
-    : route_set_(RouteSet::create(services)),
-      schema_cbor_(blockchain_ui_schemas::kBlockchainModuleSchemaCbor.begin(),
-                   blockchain_ui_schemas::kBlockchainModuleSchemaCbor.end()),
-      timeout_ms_(call_timeout_ms) {}
+    : route_set_(RouteSet::create(services)), timeout_ms_(call_timeout_ms) {}
 
 LogosBlockchainClient::~LogosBlockchainClient() { close(); }
 
@@ -222,15 +215,13 @@ void LogosBlockchainClient::arm_subscriptions_locked(const Route& route) {
     }
 }
 
-Result<Route> LogosBlockchainClient::ensure_route(bool* was_cached) {
-    if (was_cached) *was_cached = false;
+Result<Route> LogosBlockchainClient::ensure_route() {
     if (closed_.load(std::memory_order_acquire) || !route_set_) {
         return unexpected(Failure(ErrorCode::NotReady, "blockchain_ui_backend is stopping"));
     }
     {
         std::lock_guard<std::mutex> lock(route_mu_);
         if (route_ && route_alive_ && route_alive_->load(std::memory_order_acquire)) {
-            if (was_cached) *was_cached = true;
             return *route_;
         }
     }
@@ -242,24 +233,13 @@ Result<Route> LogosBlockchainClient::ensure_route(bool* was_cached) {
     {
         std::lock_guard<std::mutex> lock(route_mu_);
         if (route_ && route_alive_ && route_alive_->load(std::memory_order_acquire)) {
-            if (was_cached) *was_cached = true;
             return *route_;
         }
     }
 
-    static std::atomic<std::uint64_t> rk_seq{0};
-    static const std::uint64_t rk_nonce = [] {
-        std::random_device rd;
-        const auto t = static_cast<std::uint64_t>(
-            std::chrono::system_clock::now().time_since_epoch().count());
-        return (static_cast<std::uint64_t>(rd()) << 32) ^ static_cast<std::uint64_t>(rd()) ^ t;
-    }();
-    RouteRequest req;
-    req.cardinality = RouteCardinality::Single;
-    req.contract_root = kFrozenBlockchainModuleV3Root;
-    req.schema_cbor = schema_cbor_;
-    req.request_key = "bui-" + std::to_string(rk_nonce) + "-" +
-                      std::to_string(rk_seq.fetch_add(1, std::memory_order_relaxed) + 1);
+    // [SPEC INTERFACE §5.1] The generated client's root and schema response; `open_route` makes the
+    // request key (G339).
+    const RouteRequest req = BlockchainModuleClient::route_request();
 
     auto alive = std::make_shared<std::atomic<bool>>(true);
     auto opened = route_set_.open_route(req, [alive](ErrorCode) {
@@ -313,15 +293,16 @@ void LogosBlockchainClient::invalidate_route(std::uint64_t route_id) noexcept {
 
 template <class CoreResp, class PrepareFn>
 Result<CoreResp> LogosBlockchainClient::invoke_route(PrepareFn&& prepare_fn, std::uint64_t timeout_ms) {
-    auto is_stale_route_err = [](ErrorCode c) {
-        return c == ErrorCode::NotReady || c == ErrorCode::Transport || c == ErrorCode::NotAuthorised;
-    };
-
-    for (int attempt = 0; attempt < 2; ++attempt) {
-        bool was_cached = false;
-        auto route = ensure_route(&was_cached);
-        if (!route) return unexpected(std::move(route).error());
+    // [DECISIONS G348] Once more on a new route only when the first try is known not to have run
+    // (route_retry.hpp).
+    return call_with_retry<CoreResp>([&]() -> CallAttempt<CoreResp> {
+        auto route = ensure_route();
+        if (!route) return {CallStage::Unsent, unexpected(std::move(route).error())};
         const std::uint64_t rid = route->route_id();
+        auto unsent = [&](Failure f) -> CallAttempt<CoreResp> {
+            if (route_is_suspect(f.code)) invalidate_route(rid);
+            return {CallStage::Unsent, unexpected(std::move(f))};
+        };
 
         struct WaitState {
             std::mutex mu;
@@ -340,20 +321,10 @@ Result<CoreResp> LogosBlockchainClient::invoke_route(PrepareFn&& prepare_fn, std
             }
             wait->cv.notify_one();
         });
-        if (!prepared) {
-            if (is_stale_route_err(prepared.error().code)) {
-                invalidate_route(rid);
-                if (attempt == 0 && was_cached) continue;
-            }
-            return unexpected(std::move(prepared).error());
-        }
+        if (!prepared) return unsent(std::move(prepared).error());
         if (auto sub = prepared->submit(); !sub) {
             prepared->release();
-            if (is_stale_route_err(sub.error().code)) {
-                invalidate_route(rid);
-                if (attempt == 0 && was_cached) continue;
-            }
-            return unexpected(std::move(sub).error());
+            return unsent(std::move(sub).error());
         }
 
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms + 2000u);
@@ -364,9 +335,10 @@ Result<CoreResp> LogosBlockchainClient::invoke_route(PrepareFn&& prepare_fn, std
                 lock.unlock();
                 prepared->cancel();
                 prepared->release();
-                return closed_.load(std::memory_order_acquire)
-                           ? unexpected(Failure(ErrorCode::Cancelled, "module shutting down"))
-                           : unexpected(Failure(ErrorCode::Timeout, "blockchain_module call timed out"));
+                return {CallStage::Abandoned,
+                        closed_.load(std::memory_order_acquire)
+                            ? unexpected(Failure(ErrorCode::Cancelled, "module shutting down"))
+                            : unexpected(Failure(ErrorCode::Timeout, "blockchain_module call timed out"))};
             }
             wait->cv.wait_until(lock, std::min(deadline, now + std::chrono::milliseconds(50)));
         }
@@ -374,13 +346,9 @@ Result<CoreResp> LogosBlockchainClient::invoke_route(PrepareFn&& prepare_fn, std
         lock.unlock();
         prepared->release();
 
-        if (!out && is_stale_route_err(out.error().code)) {
-            invalidate_route(rid);
-            if (attempt == 0 && was_cached) continue;
-        }
-        return out;
-    }
-    return unexpected(Failure(ErrorCode::NotReady, "blockchain_module route unavailable"));
+        if (!out && route_is_suspect(out.error().code)) invalidate_route(rid);
+        return {CallStage::Completed, std::move(out)};
+    });
 }
 
 // --- Read & Explorer ---

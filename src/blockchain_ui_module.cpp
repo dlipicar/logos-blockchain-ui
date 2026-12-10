@@ -1,8 +1,8 @@
 // blockchain_ui_module.cpp — Qt-free C++20 Logos Core provider for `blockchain_ui_backend`.
 //
 // Runs inside `logos-module-host` under `placement: "sandbox"`, `permissions: []`.
-// Consumes `blockchain_module` v3 (frozen root
-// `fb776fef9a6b27cf6ecc646dbf7af82dd243321908bac4394c3a92adc5be6fc2`), exposes 4 `CborListSource`
+// Consumes `blockchain_module` v3 (its root is the generated client's, described from
+// `contracts/external/blockchain_module.cddl`), exposes 4 `CborListSource`
 // models (`accounts`, `blocks`, `claims`, `pending_spends`), persists spend `request_id`s in
 // `<state_dir>/pending_spends.cbor` ([G472]/[G763]), enforces [G761] Blend stake-lock warning,
 // latches [G473] next-start key banner, and degrades cleanly in `remote_mode` ([G758]).

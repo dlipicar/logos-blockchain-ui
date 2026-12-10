@@ -15,12 +15,6 @@
 
 namespace blockchain_ui_backend {
 
-// Frozen `blockchain_module` v3 contract root (`tier5-plans/basecamp-migration-plan.md` §2.10).
-inline constexpr std::array<std::uint8_t, 32> kFrozenBlockchainModuleV3Root{{
-    0xfb, 0x77, 0x6f, 0xef, 0x9a, 0x6b, 0x27, 0xcf, 0x6e, 0xcc, 0x64, 0x6d, 0xbf, 0x7a, 0xf8, 0x2d,
-    0xd2, 0x43, 0x32, 0x19, 0x08, 0xba, 0xc4, 0x39, 0x4c, 0x3a, 0x92, 0xad, 0xc5, 0xbe, 0x6f, 0xc2,
-}};
-
 // Whether an SDK-level failure leaves open that blockchain_module ran the call (INTERFACE
 // l.2024-2026, G472). A cancel or timeout does not wait for the provider, a binding failure does
 // not prove that it did not run, and a module error comes from the provider itself. The other codes
@@ -94,7 +88,7 @@ public:
                                                   const std::optional<Bytes32>& service_note_id) override;
 
 private:
-    ::logos::sdk::Result<::logos::sdk::Route> ensure_route(bool* was_cached = nullptr);
+    ::logos::sdk::Result<::logos::sdk::Route> ensure_route();
     void invalidate_route(std::uint64_t route_id) noexcept;
     void arm_subscriptions_locked(const ::logos::sdk::Route& route);
     void clear_subscriptions_locked() noexcept;
@@ -103,7 +97,6 @@ private:
     ::logos::sdk::Result<CoreResp> invoke_route(PrepareFn&& prepare_fn, std::uint64_t timeout_ms);
 
     ::logos::sdk::RouteSet route_set_;
-    std::vector<std::uint8_t> schema_cbor_;
     std::uint64_t timeout_ms_;
     std::atomic<bool> closed_{false};
 
