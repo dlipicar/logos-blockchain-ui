@@ -1,7 +1,6 @@
 #include "logos_blockchain_client.hpp"
 
 #include "blockchain_module_client.hpp"
-#include "route_retry.hpp"
 
 #include <logos/sdk/cbor.hpp>
 #include <logos/sdk/codec.hpp>
@@ -130,24 +129,37 @@ BlockEventSummaryDto summarize_block_event(const ::blockchain::Block_event_item&
 
 }  // namespace
 
-LogosBlockchainClient::LogosBlockchainClient(const Services& services, std::uint64_t call_timeout_ms)
-    : route_set_(RouteSet::create(services)), timeout_ms_(call_timeout_ms) {}
+LogosBlockchainClient::LogosBlockchainClient(const Services& services, std::uint64_t call_timeout_ms,
+                                             LeaseSetup setup)
+    : route_set_(setup.route_set ? setup.route_set() : RouteSet::create(services)),
+      timeout_ms_(call_timeout_ms),
+      tick_ms_(setup.tick_ms > 0 ? setup.tick_ms : 1u) {
+    // [SPEC INTERFACE §5.1] The generated client's root and schema response; the lease makes each request key
+    // (G339) and keeps the route [ROUTE-LEASE R1-R7].
+    LeaseOptions options;
+    options.clock = std::move(setup.clock);
+    if (auto l = route_set_.lease(BlockchainModuleClient::route_request(), std::move(options))) lease_ = std::move(*l);
+}
 
 LogosBlockchainClient::~LogosBlockchainClient() { close(); }
 
 void LogosBlockchainClient::close() noexcept {
     closed_.store(true, std::memory_order_release);
-    std::optional<Route> prev;
-    std::vector<Subscription> subs;
     {
-        std::lock_guard<std::mutex> lock(route_mu_);
-        subs.swap(subscriptions_);
-        prev = std::move(route_);
-        route_.reset();
-        route_alive_.reset();
+        std::lock_guard<std::mutex> lock(tick_mu_);
+        tick_stop_ = true;
     }
-    for (auto& s : subs) (void)s.unsubscribe();
-    if (prev) prev->release();
+    tick_cv_.notify_all();
+    if (ticker_.joinable() && ticker_.get_id() != std::this_thread::get_id()) ticker_.join();
+    std::array<Listening, 3> subs;
+    {
+        std::lock_guard<std::mutex> lock(subs_mu_);
+        subs.swap(listening_);
+    }
+    for (auto& l : subs) {
+        if (l.sub) (void)l.sub->unsubscribe();
+    }
+    lease_.close();
     route_set_.close();
 }
 
@@ -155,200 +167,143 @@ void LogosBlockchainClient::set_event_sink(BlockchainEventSink sink) {
     {
         std::lock_guard<std::mutex> lock(sink_mu_);
         sink_ = std::move(sink);
+        has_sink_ = true;
     }
-    std::lock_guard<std::mutex> rlock(route_mu_);
-    if (route_ && route_alive_ && route_alive_->load(std::memory_order_acquire) && subscriptions_.empty()) {
-        arm_subscriptions_locked(*route_);
-    }
+    maybe_listen();
 }
 
-void LogosBlockchainClient::clear_subscriptions_locked() noexcept {
-    for (auto& s : subscriptions_) (void)s.unsubscribe();
-    subscriptions_.clear();
-}
-
-void LogosBlockchainClient::arm_subscriptions_locked(const Route& route) {
-    clear_subscriptions_locked();
-    BlockchainModuleClient client(route);
-
-    if (auto s = client.subscribe_chain_progress_event([this](const ::blockchain::Chain_progress_event& ev) {
-            BlockchainEventSink copy;
-            {
-                std::lock_guard<std::mutex> lock(sink_mu_);
-                copy = sink_;
-            }
-            if (copy.on_chain_progress) {
-                copy.on_chain_progress({ev.header_id, ev.parent_id, ev.slot, ev.transactions,
-                                        ev.tip, ev.tip_slot, ev.lib, ev.lib_slot});
-            }
-        });
-        s) {
-        subscriptions_.push_back(std::move(*s));
-    }
-
-    if (auto s = client.subscribe_new_block_event([this](const ::blockchain::New_block_event& ev) {
-            BlockchainEventSink copy;
-            {
-                std::lock_guard<std::mutex> lock(sink_mu_);
-                copy = sink_;
-            }
-            if (copy.on_new_block) {
-                copy.on_new_block({ev.header_id, ev.parent_id, ev.slot, ev.transactions});
-            }
-        });
-        s) {
-        subscriptions_.push_back(std::move(*s));
-    }
-
-    if (auto s = client.subscribe_lib_event([this](const ::blockchain::Lib_event& ev) {
-            BlockchainEventSink copy;
-            {
-                std::lock_guard<std::mutex> lock(sink_mu_);
-                copy = sink_;
-            }
-            if (copy.on_lib) {
-                copy.on_lib({ev.header_id, ev.height});
-            }
-        });
-        s) {
-        subscriptions_.push_back(std::move(*s));
-    }
-}
-
-Result<Route> LogosBlockchainClient::ensure_route() {
-    if (closed_.load(std::memory_order_acquire) || !route_set_) {
-        return unexpected(Failure(ErrorCode::NotReady, "blockchain_ui_backend is stopping"));
-    }
+// The events are subscribed once a call has opened the route, as before the lease, so `init` makes no Runtime Control
+// call for them alone. From then on the tick keeps the lease and makes again a subscription that ended.
+void LogosBlockchainClient::maybe_listen() {
+    if (closed_.load(std::memory_order_acquire)) return;
     {
-        std::lock_guard<std::mutex> lock(route_mu_);
-        if (route_ && route_alive_ && route_alive_->load(std::memory_order_acquire)) {
-            return *route_;
-        }
+        std::lock_guard<std::mutex> lock(sink_mu_);
+        if (!has_sink_) return;
     }
+    if (lease_.runtime_route_id().empty()) return;  // no route opened yet
+    if (listening_started_.exchange(true, std::memory_order_acq_rel)) return;
+    arm_subscriptions();
+    std::lock_guard<std::mutex> lock(tick_mu_);
+    if (!ticker_.joinable() && !tick_stop_) ticker_ = std::thread([this] { tick_loop(); });
+}
 
-    std::lock_guard<std::mutex> open_lock(route_open_mu_);
-    if (closed_.load(std::memory_order_acquire) || !route_set_) {
-        return unexpected(Failure(ErrorCode::NotReady, "blockchain_ui_backend is stopping"));
+// [ROUTE-LEASE R6] Nothing but the events may use the route for a long time, so a renewal is asked for here, at
+// least once per max(validity / 10, 5 s); the lease carries the subscriptions to the new handle. A subscription
+// that was refused, or that ended on its own, is made again.
+void LogosBlockchainClient::tick_loop() {
+    std::unique_lock<std::mutex> lock(tick_mu_);
+    while (!tick_stop_) {
+        if (tick_cv_.wait_for(lock, std::chrono::milliseconds(tick_ms_), [this] { return tick_stop_; })) break;
+        lock.unlock();
+        (void)lease_.renew_if_due();
+        arm_subscriptions();
+        lock.lock();
     }
-    {
-        std::lock_guard<std::mutex> lock(route_mu_);
-        if (route_ && route_alive_ && route_alive_->load(std::memory_order_acquire)) {
-            return *route_;
-        }
-    }
+}
 
-    // [SPEC INTERFACE §5.1] The generated client's root and schema response; `open_route` makes the
-    // request key (G339).
-    const RouteRequest req = BlockchainModuleClient::route_request();
+void LogosBlockchainClient::arm_subscriptions() {
+    std::lock_guard<std::mutex> lock(subs_mu_);
+    if (closed_.load(std::memory_order_acquire)) return;
+    BlockchainModuleClient client(lease_);
+    auto sink_copy = [this] {
+        std::lock_guard<std::mutex> l(sink_mu_);
+        return sink_;
+    };
+    auto arm = [&](Listening& slot, auto&& subscribe) {
+        if (slot.sub && !(slot.ended && slot.ended->load(std::memory_order_acquire))) return;
+        if (slot.sub) (void)slot.sub->unsubscribe();
+        slot.sub.reset();
+        auto ended = std::make_shared<std::atomic<bool>>(false);
+        auto s = subscribe([ended](ErrorCode) { ended->store(true, std::memory_order_release); });
+        if (!s) return;
+        slot.sub = std::move(*s);
+        slot.ended = std::move(ended);
+    };
 
-    auto alive = std::make_shared<std::atomic<bool>>(true);
-    auto opened = route_set_.open_route(req, [alive](ErrorCode) {
-        alive->store(false, std::memory_order_release);
+    arm(listening_[0], [&](EndCallback on_end) {
+        return client.subscribe_chain_progress_event(
+            [sink_copy](const ::blockchain::Chain_progress_event& ev) {
+                const BlockchainEventSink copy = sink_copy();
+                if (copy.on_chain_progress) {
+                    copy.on_chain_progress({ev.header_id, ev.parent_id, ev.slot, ev.transactions,
+                                            ev.tip, ev.tip_slot, ev.lib, ev.lib_slot});
+                }
+            },
+            std::move(on_end));
     });
-    if (!opened) return unexpected(std::move(opened).error());
-
-    std::optional<Route> chosen;
-    std::optional<Failure> first_err;
-    std::vector<Route> extras;
-    for (auto& o : opened->routes) {
-        if (!o.route) {
-            if (!first_err) first_err = o.route.error();
-            continue;
-        }
-        if (!chosen) chosen = std::move(*o.route);
-        else extras.push_back(std::move(*o.route));
-    }
-    for (const auto& extra : extras) extra.release();
-    if (!chosen) {
-        if (first_err) return unexpected(std::move(*first_err));
-        return unexpected(Failure(ErrorCode::NotReady, "no blockchain_module v3 provider available"));
-    }
-
-    std::optional<Route> replaced;
-    {
-        std::lock_guard<std::mutex> lock(route_mu_);
-        clear_subscriptions_locked();
-        if (route_) replaced = std::move(route_);
-        route_ = *chosen;
-        route_alive_ = std::move(alive);
-        arm_subscriptions_locked(*route_);
-    }
-    if (replaced) replaced->release();
-    return *chosen;
-}
-
-void LogosBlockchainClient::invalidate_route(std::uint64_t route_id) noexcept {
-    std::optional<Route> to_release;
-    {
-        std::lock_guard<std::mutex> lock(route_mu_);
-        if (route_ && route_->route_id() == route_id) {
-            clear_subscriptions_locked();
-            to_release = std::move(route_);
-            route_.reset();
-            route_alive_.reset();
-        }
-    }
-    if (to_release) to_release->release();
+    arm(listening_[1], [&](EndCallback on_end) {
+        return client.subscribe_new_block_event(
+            [sink_copy](const ::blockchain::New_block_event& ev) {
+                const BlockchainEventSink copy = sink_copy();
+                if (copy.on_new_block) copy.on_new_block({ev.header_id, ev.parent_id, ev.slot, ev.transactions});
+            },
+            std::move(on_end));
+    });
+    arm(listening_[2], [&](EndCallback on_end) {
+        return client.subscribe_lib_event(
+            [sink_copy](const ::blockchain::Lib_event& ev) {
+                const BlockchainEventSink copy = sink_copy();
+                if (copy.on_lib) copy.on_lib({ev.header_id, ev.height});
+            },
+            std::move(on_end));
+    });
 }
 
 template <class CoreResp, class PrepareFn>
 Result<CoreResp> LogosBlockchainClient::invoke_route(PrepareFn&& prepare_fn, std::uint64_t timeout_ms) {
-    // [DECISIONS G348] Once more on a new route only when the first try is known not to have run
-    // (route_retry.hpp).
-    return call_with_retry<CoreResp>([&]() -> CallAttempt<CoreResp> {
-        auto route = ensure_route();
-        if (!route) return {CallStage::Unsent, unexpected(std::move(route).error())};
-        const std::uint64_t rid = route->route_id();
-        auto unsent = [&](Failure f) -> CallAttempt<CoreResp> {
-            if (route_is_suspect(f.code)) invalidate_route(rid);
-            return {CallStage::Unsent, unexpected(std::move(f))};
-        };
+    if (closed_.load(std::memory_order_acquire)) {
+        return unexpected(Failure(ErrorCode::NotReady, "blockchain_ui_backend is stopping"));
+    }
+    // [ROUTE-LEASE R7] Once more, on another handle, only when the first try never reached the provider
+    // (`retry_is_safe`: NOT_AUTHORISED, NOT_READY). A spend answered TRANSPORT_ERROR is never sent again. The
+    // wait is the deadline: no handle with less left (R8).
+    auto out = lease_.call(
+        [&](const Route& route) -> Result<CoreResp> {
+            struct WaitState {
+                std::mutex mu;
+                std::condition_variable cv;
+                bool done = false;
+                Result<CoreResp> result = unexpected(Failure(ErrorCode::Timeout, "blockchain_module call timed out"));
+            };
+            auto wait = std::make_shared<WaitState>();
 
-        struct WaitState {
-            std::mutex mu;
-            std::condition_variable cv;
-            bool done = false;
-            Result<CoreResp> result = unexpected(Failure(ErrorCode::Timeout, "blockchain_module call timed out"));
-        };
-        auto wait = std::make_shared<WaitState>();
-
-        BlockchainModuleClient client(*route);
-        auto prepared = prepare_fn(client, [wait](Result<CoreResp> r) {
-            {
-                std::lock_guard<std::mutex> lock(wait->mu);
-                wait->result = std::move(r);
-                wait->done = true;
-            }
-            wait->cv.notify_one();
-        });
-        if (!prepared) return unsent(std::move(prepared).error());
-        if (auto sub = prepared->submit(); !sub) {
-            prepared->release();
-            return unsent(std::move(sub).error());
-        }
-
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms + 2000u);
-        std::unique_lock<std::mutex> lock(wait->mu);
-        while (!wait->done) {
-            const auto now = std::chrono::steady_clock::now();
-            if (closed_.load(std::memory_order_acquire) || now >= deadline) {
-                lock.unlock();
-                prepared->cancel();
+            BlockchainModuleClient client(route);
+            auto prepared = prepare_fn(client, [wait](Result<CoreResp> r) {
+                {
+                    std::lock_guard<std::mutex> lock(wait->mu);
+                    wait->result = std::move(r);
+                    wait->done = true;
+                }
+                wait->cv.notify_one();
+            });
+            if (!prepared) return unexpected(std::move(prepared).error());
+            if (auto sub = prepared->submit(); !sub) {
                 prepared->release();
-                return {CallStage::Abandoned,
-                        closed_.load(std::memory_order_acquire)
-                            ? unexpected(Failure(ErrorCode::Cancelled, "module shutting down"))
-                            : unexpected(Failure(ErrorCode::Timeout, "blockchain_module call timed out"))};
+                return unexpected(std::move(sub).error());
             }
-            wait->cv.wait_until(lock, std::min(deadline, now + std::chrono::milliseconds(50)));
-        }
-        Result<CoreResp> out = std::move(wait->result);
-        lock.unlock();
-        prepared->release();
 
-        if (!out && route_is_suspect(out.error().code)) invalidate_route(rid);
-        return {CallStage::Completed, std::move(out)};
-    });
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms + 2000u);
+            std::unique_lock<std::mutex> lock(wait->mu);
+            while (!wait->done) {
+                const auto now = std::chrono::steady_clock::now();
+                if (closed_.load(std::memory_order_acquire) || now >= deadline) {
+                    lock.unlock();
+                    prepared->cancel();
+                    prepared->release();
+                    return closed_.load(std::memory_order_acquire)
+                               ? unexpected(Failure(ErrorCode::Cancelled, "module shutting down"))
+                               : unexpected(Failure(ErrorCode::Timeout, "blockchain_module call timed out"));
+                }
+                wait->cv.wait_until(lock, std::min(deadline, now + std::chrono::milliseconds(50)));
+            }
+            Result<CoreResp> out = std::move(wait->result);
+            lock.unlock();
+            prepared->release();
+            return out;
+        },
+        timeout_ms + 2000u);
+    maybe_listen();
+    return out;
 }
 
 // --- Read & Explorer ---
