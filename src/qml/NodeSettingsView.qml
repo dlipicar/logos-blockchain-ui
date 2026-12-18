@@ -1,13 +1,10 @@
 import QtQuick
 import QtQuick.Layouts
-import QtQuick.Dialogs
-import QtCore
 
 import Logos.Theme
 import Logos.Controls
 
 import "infoContent.js" as InfoContent
-import "OnboardingPaths.js" as OnboardingPaths
 
 // Node settings, one card per concern.
 ColumnLayout {
@@ -119,13 +116,6 @@ ColumnLayout {
                         root.userConfigSelected(userConfigField.text.trim())
                     }
                 }
-
-                LogosButton {
-                    objectName: "settingsBrowseUserConfigButton"
-                    enabled: root.canChange
-                    text: qsTr("Browse")
-                    onClicked: userConfigFileDialog.open()
-                }
             }
 
             LogosText {
@@ -174,13 +164,6 @@ ColumnLayout {
                     function onEditingFinished() {
                         root.deploymentConfigSelected(deploymentField.text.trim())
                     }
-                }
-
-                LogosButton {
-                    objectName: "settingsBrowseDeploymentButton"
-                    enabled: root.canChange
-                    text: qsTr("Browse")
-                    onClicked: deploymentConfigFileDialog.open()
                 }
             }
 
@@ -290,7 +273,7 @@ ColumnLayout {
                 variant: LogosButton.Variant.Primary
                 enabled: root.nodeKeystorePath.length > 0
                 text: qsTr("Download keystore.yaml")
-                onClicked: keystoreSaveDialog.open()
+                onClicked: root.backupKeystoreRequested("")
             }
 
             LogosNotice {
@@ -380,38 +363,5 @@ ColumnLayout {
                 onClicked: root.resetDatabaseRequested()
             }
         }
-    }
-
-
-    FileDialog {
-        id: keystoreSaveDialog
-        title: qsTr("Save a copy of your keystore")
-        modality: Qt.NonModal
-        fileMode: FileDialog.SaveFile
-        currentFolder: StandardPaths.standardLocations(StandardPaths.DocumentsLocation)[0]
-        defaultSuffix: "yaml"
-        nameFilters: [qsTr("Keystore files (*.yaml *.yml)"), qsTr("All files (*)")]
-        onAccepted: root.backupKeystoreRequested(selectedFile)
-    }
-
-
-    FileDialog {
-        id: userConfigFileDialog
-        modality: Qt.NonModal
-        title: qsTr("Select your user config")
-        nameFilters: [qsTr("YAML files (*.yaml *.yml)"), qsTr("All files (*)")]
-        currentFolder: OnboardingPaths.toFolderUrl(root.userConfig)
-                       || StandardPaths.standardLocations(StandardPaths.DocumentsLocation)[0]
-        onAccepted: root.userConfigSelected(OnboardingPaths.toLocalPath(selectedFile))
-    }
-
-    FileDialog {
-        id: deploymentConfigFileDialog
-        modality: Qt.NonModal
-        title: qsTr("Select your deployment config")
-        nameFilters: [qsTr("YAML files (*.yaml *.yml)"), qsTr("All files (*)")]
-        currentFolder: OnboardingPaths.toFolderUrl(root.deploymentConfig)
-                       || StandardPaths.standardLocations(StandardPaths.DocumentsLocation)[0]
-        onAccepted: root.deploymentConfigSelected(OnboardingPaths.toLocalPath(selectedFile))
     }
 }

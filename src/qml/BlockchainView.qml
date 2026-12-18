@@ -4,32 +4,27 @@ import QtQuick.Layouts
 
 import Logos.Theme
 import Logos.Controls
+import Logos.View 1.0
 
 import "BlockchainBackendEnums.js" as BlockchainBackend
 import "Units.js" as Units
 
 // Authentic Logos Blockchain UI adapted to `blockchain_ui_backend` over
-// `LogosQmlBridge` v2 on `logos-core-nim` (`logosd` manages the node lifecycle).
+// `Logos.View 1.0` (`qt-host.presentation.1`; `logosd` manages the node lifecycle).
 Rectangle {
     id: root
 
-    readonly property string moduleName: "blockchain_ui"
-    readonly property var backend: typeof logos !== "undefined" && logos
-        ? logos.module(moduleName) : null
+    readonly property var backend: Backend
 
-    property bool ready: false
+    readonly property bool ready: Backend.ready
     property bool everReady: false
     onReadyChanged: if (root.ready) root.everReady = true
 
-    // Four reactive CborListSource models from `blockchain_ui_backend`.
-    readonly property var accountsModel: typeof logos !== "undefined" && logos
-        ? logos.model(moduleName, "accounts", true) : null
-    readonly property var blockModel: typeof logos !== "undefined" && logos
-        ? logos.model(moduleName, "blocks", true) : null
-    readonly property var rawClaimsModel: typeof logos !== "undefined" && logos
-        ? logos.model(moduleName, "claims", true) : null
-    readonly property var pendingSpendsModel: typeof logos !== "undefined" && logos
-        ? logos.model(moduleName, "pending_spends", true) : null
+    // Four reactive CborListSource models from `blockchain_ui_backend` (camelCase on Logos.View 1.0).
+    readonly property var accountsModel: Backend.accounts
+    readonly property var blockModel: Backend.blocks
+    readonly property var rawClaimsModel: Backend.claims
+    readonly property var pendingSpendsModel: Backend.pendingSpends
 
     // Reactive properties from `blockchain_ui_backend` replica (never undefined).
     readonly property string syncMode:
@@ -109,35 +104,25 @@ Rectangle {
     }
 
     // In Basecamp on logos-core-nim, `logosd` manages the blockchain node
-    // lifecycle & config, so we never trap the user in OnboardingFlow.
-    property bool setupOpen: false
+    // lifecycle & config.
     readonly property bool hasConfig: root.ready && root.backend !== null
 
     Connections {
-        target: typeof logos !== "undefined" && logos ? logos : null
+        target: Backend
         ignoreUnknownSignals: true
 
-        function onViewModuleReadyChanged(mod, isReady) {
-            if (mod !== root.moduleName)
-                return
-            root.ready = isReady && root.backend !== null
-            if (root.ready)
+        function onReadyChanged() {
+            if (Backend.ready)
                 _d.refreshAll()
         }
 
-        function onViewModuleCrashed(mod) {
-            if (mod !== root.moduleName)
-                return
-            root.ready = false
+        function onStopped(err) {
             stopFailedToast.show(qsTr("Backend disconnected"),
-                                 qsTr("blockchain_ui_backend stopped unexpectedly."))
+                                 _d.formatErr(err) || qsTr("blockchain_ui_backend stopped unexpectedly."))
         }
     }
 
     Component.onCompleted: {
-        root.ready = root.backend !== null
-            && typeof logos !== "undefined" && logos
-            && logos.isViewModuleReady(root.moduleName)
         if (root.ready)
             _d.refreshAll()
     }
@@ -385,8 +370,12 @@ Rectangle {
             if (typeof err === "string") return err
             const f = err.failure || err.error || err
             if (typeof f === "string") return f
-            const msg = (f && (f.detail || f.message || f.reason || f.code))
-                     || (err.detail || err.message || err.reason || err.code)
+            if (f && f.detail && typeof f.detail === "object") {
+                const dmsg = f.detail.detail || f.detail.message || f.detail.code
+                if (dmsg) return String(dmsg)
+            }
+            const msg = (f && ((typeof f.detail === "string" && f.detail) || f.message || f.reason || f.code))
+                     || ((typeof err.detail === "string" && err.detail) || err.message || err.reason || err.code)
             if (msg) return String(msg)
             try {
                 const j = JSON.stringify(err)
@@ -399,14 +388,13 @@ Rectangle {
             return qsTr("Error: %1").arg(_d.formatErr(err))
         }
 
-        // Unwraps both transport errors and `{ failure: { code, detail } }` unions.
+        // Unwraps both transport/runtime rejections and `{ failure: { code, detail } }` domain rejections.
         function watchCall(pendingCall, onOk, onErr) {
-            if (!pendingCall || typeof logos === "undefined" || !logos) {
+            if (!pendingCall || typeof pendingCall.then !== "function") {
                 if (onErr) onErr("backend unavailable")
                 return
             }
-            logos.watch(
-                pendingCall,
+            pendingCall.then(
                 function(res) {
                     if (res && res.failure) {
                         if (onErr) onErr(_d.formatErr(res))
@@ -559,7 +547,7 @@ Rectangle {
             _d.initialBlocksLoaded = true
             const fromSlot = Math.max(0, tip - 49)
             _d.watchCall(
-                root.backend.loadBlocks({ from_slot: fromSlot, to_slot: tip }),
+                root.backend.loadBlocks({ fromSlot: String(fromSlot), toSlot: String(tip) }),
                 function() {},
                 function() { _d.initialBlocksLoaded = false }
             )
@@ -583,9 +571,9 @@ Rectangle {
                 function(ok) {
                     _d.claimsLoaded = true
                     _d.claimsError = ""
-                    _d.stakeTotal = String(ok.aged_notes_total_lepta || "0")
-                    _d.vouchersTotalFromRpc = Number(ok.vouchers_total || 0)
-                    _d.vouchersClaimableLepta = String(ok.vouchers_claimable_lepta || "0")
+                    _d.stakeTotal = String(ok.agedNotesTotalLepta || "0")
+                    _d.vouchersTotalFromRpc = Number(ok.vouchersTotal || 0)
+                    _d.vouchersClaimableLepta = String(ok.vouchersClaimableLepta || "0")
                     rebuildClaimsTimer.restart()
                 },
                 function(err) {
@@ -600,11 +588,11 @@ Rectangle {
             _d.watchCall(
                 root.backend.refreshBlend(),
                 function(ok) {
-                    _d.blendNodeId = String(ok.node_id || "")
-                    _d.blendStakeKeyHex = String(ok.stake_key_hex || "")
-                    _d.blendEstimatedReward = String(ok.estimated_reward_lepta || "0")
-                    _d.blendActivationDelayEpochs = Number(ok.activation_delay_epochs || 0)
-                    _d.blendWithdrawalDelayEpochs = Number(ok.withdrawal_unlock_delay_epochs || 0)
+                    _d.blendNodeId = String(ok.nodeId || "")
+                    _d.blendStakeKeyHex = String(ok.stakeKeyHex || "")
+                    _d.blendEstimatedReward = String(ok.estimatedRewardLepta || "0")
+                    _d.blendActivationDelayEpochs = Number(ok.activationDelayEpochs || 0)
+                    _d.blendWithdrawalDelayEpochs = Number(ok.withdrawalUnlockDelayEpochs || 0)
                 },
                 function() {}
             )
@@ -620,6 +608,27 @@ Rectangle {
             _d.maybeLoadRecentBlocks()
         }
 
+        // [Q-B2-3 / B2-C5]: Route restart requests through `blockchain_ui_backend` -> `intents_module`
+        // (`basecamp.apps.open`), never making direct Runtime Control lifecycle requests from the view.
+        function requestRestartBlockchain() {
+            if (!root.ready || !root.backend) {
+                stopFailedToast.show(qsTr("Restart unavailable"),
+                                     qsTr("Open Logos Basecamp App Manager (or logosd) to restart blockchain_module."))
+                return
+            }
+            _d.watchCall(
+                root.backend.requestRestartBlockchain(),
+                function(ok) {
+                    keystoreBackupToast.show(
+                        qsTr("App Manager opened"),
+                        String(ok.message || qsTr("Opened App Manager to restart blockchain_module.")))
+                },
+                function(err) {
+                    stopFailedToast.show(qsTr("Restart blockchain_module"), err)
+                }
+            )
+        }
+
         function claimPowRewards(addressHex) {
             if (!root.backend)
                 return
@@ -627,17 +636,17 @@ Rectangle {
             _d.claimSuccess = false
             _d.claimMessage = ""
             const params = (addressHex && addressHex.length > 0)
-                ? { claim_address_hex: addressHex } : ({})
+                ? { claimAddressHex: addressHex } : ({})
             _d.watchCall(
                 root.backend.powClaim(params),
                 function(ok) {
                     _d.claimBusy = false
                     if (ok.uncertain) {
                         _d.claimSuccess = false
-                        _d.claimMessage = String(ok.warning_message || qsTr("Claim outcome uncertain — check Pending Spends."))
+                        _d.claimMessage = String(ok.warningMessage || qsTr("Claim outcome uncertain — check Pending Spends."))
                     } else {
                         _d.claimSuccess = true
-                        _d.claimMessage = qsTr("Claim submitted: %1").arg(ok.tx_hash_hex || ok.request_id_hex || ok.status || "")
+                        _d.claimMessage = qsTr("Claim submitted: %1").arg(ok.txHashHex || ok.requestIdHex || ok.status || "")
                     }
                     _d.refreshClaims()
                 },
@@ -669,7 +678,7 @@ Rectangle {
     // Main authentic Blockchain Node page (shown immediately once ready).
     Item {
         anchors.fill: parent
-        visible: root.ready && !root.setupOpen
+        visible: root.ready
 
         ColumnLayout {
             id: opPage
@@ -782,10 +791,7 @@ Rectangle {
                 actions: [
                     LogosButton {
                         text: qsTr("Restart blockchain_module")
-                        onClicked: {
-                            if (typeof logos !== "undefined" && logos)
-                                logos.request("restartModule", { module: "blockchain_module" }, function() {})
-                        }
+                        onClicked: _d.requestRestartBlockchain()
                     }
                 ]
             }
@@ -943,10 +949,10 @@ Rectangle {
                                 function(ok) {
                                     if (ok.uncertain) {
                                         leaderRewardsView.setLeaderClaimError(
-                                            String(ok.warning_message || qsTr("Claim outcome uncertain — poll Pending Spends.")))
+                                            String(ok.warningMessage || qsTr("Claim outcome uncertain — poll Pending Spends.")))
                                     } else {
                                         leaderRewardsView.setLeaderClaimResult(
-                                            String(ok.tx_hash_hex || ok.request_id_hex || ok.status || qsTr("Submitted")),
+                                            String(ok.txHashHex || ok.requestIdHex || ok.status || qsTr("Submitted")),
                                             true)
                                     }
                                     _d.refreshClaims()
@@ -988,37 +994,37 @@ Rectangle {
                         const cleaned = String(id || "").trim()
                         // Lookup block first, then fall back to transaction.
                         _d.watchCall(
-                            root.backend.getBlock({ header_id_hex: cleaned }),
+                            root.backend.getBlock({ headerIdHex: cleaned }),
                             function(b) {
                                 if (b && b.found) {
                                     const payload = {
                                         header: {
                                             slot: String(b.slot || "0"),
                                             version: "Bedrock",
-                                            parent_block: String(b.parent_id_hex || ""),
-                                            body_root: String(b.body_root_hex || ""),
+                                            parent_block: String(b.parentIdHex || ""),
+                                            body_root: String(b.bodyRootHex || ""),
                                             proof_of_leadership: {
-                                                leader_key: String(b.leader_key_hex || "")
+                                                leader_key: String(b.leaderKeyHex || "")
                                             }
                                         },
-                                        tx_total: Number(b.tx_total || 0),
-                                        uncles_total: Number(b.uncles_total || 0),
+                                        tx_total: Number(b.txTotal || 0),
+                                        uncles_total: Number(b.unclesTotal || 0),
                                         transactions: []
                                     }
                                     explorerView.setBlockResult(cleaned, JSON.stringify(payload, null, 2))
                                     return
                                 }
                                 _d.watchCall(
-                                    root.backend.getTransaction({ tx_hash_hex: cleaned }),
+                                    root.backend.getTransaction({ txHashHex: cleaned }),
                                     function(tx) {
                                         if (tx && tx.found) {
                                             explorerView.setTransactionResult(
                                                 cleaned,
                                                 JSON.stringify({
-                                                    tx_hash: String(tx.tx_hash_hex || cleaned),
-                                                    fork_digest: String(tx.fork_digest_hex || ""),
-                                                    ops_total: Number(tx.ops_total || 0),
-                                                    op_kinds: tx.op_kinds || []
+                                                    tx_hash: String(tx.txHashHex || cleaned),
+                                                    fork_digest: String(tx.forkDigestHex || ""),
+                                                    ops_total: Number(tx.opsTotal || 0),
+                                                    op_kinds: tx.opKinds || []
                                                 }, null, 2))
                                         } else {
                                             explorerView.setNotFound(cleaned)
@@ -1030,16 +1036,16 @@ Rectangle {
                             function(blockErr) {
                                 // If block lookup errored (e.g. invalid format), try tx lookup before failing.
                                 _d.watchCall(
-                                    root.backend.getTransaction({ tx_hash_hex: cleaned }),
+                                    root.backend.getTransaction({ txHashHex: cleaned }),
                                     function(tx) {
                                         if (tx && tx.found) {
                                             explorerView.setTransactionResult(
                                                 cleaned,
                                                 JSON.stringify({
-                                                    tx_hash: String(tx.tx_hash_hex || cleaned),
-                                                    fork_digest: String(tx.fork_digest_hex || ""),
-                                                    ops_total: Number(tx.ops_total || 0),
-                                                    op_kinds: tx.op_kinds || []
+                                                    tx_hash: String(tx.txHashHex || cleaned),
+                                                    fork_digest: String(tx.forkDigestHex || ""),
+                                                    ops_total: Number(tx.opsTotal || 0),
+                                                    op_kinds: tx.opKinds || []
                                                 }, null, 2))
                                         } else {
                                             fail(blockErr)
@@ -1081,17 +1087,17 @@ Rectangle {
                         }
                         _d.watchCall(
                             root.backend.transferFunds({
-                                change_public_key_hex: fromKeyHex,
-                                funding_public_keys_hex: [fromKeyHex],
-                                recipient_public_key_hex: toKeyHex,
-                                amount_lepta: amountLepta
+                                changePublicKeyHex: fromKeyHex,
+                                fundingPublicKeysHex: [fromKeyHex],
+                                recipientPublicKeyHex: toKeyHex,
+                                amountLepta: amountLepta
                             }),
                             function(ok) {
                                 if (ok.uncertain) {
                                     walletView.setTransferError(
-                                        String(ok.warning_message || qsTr("Spend outcome uncertain — poll Pending Spends.")))
+                                        String(ok.warningMessage || qsTr("Spend outcome uncertain — poll Pending Spends.")))
                                 } else {
-                                    walletView.setTransferHash(String(ok.tx_hash_hex || ok.request_id_hex || ""))
+                                    walletView.setTransferHash(String(ok.txHashHex || ok.requestIdHex || ""))
                                     _d.refreshAccounts()
                                 }
                             },
@@ -1102,9 +1108,9 @@ Rectangle {
                     onGetNotesRequested: function(addressHex, optionalTipHex) {
                         if (!root.backend)
                             return
-                        const req = { address_hex: addressHex }
+                        const req = { addressHex: addressHex }
                         if (optionalTipHex && optionalTipHex.length > 0)
-                            req.tip_hex = optionalTipHex
+                            req.tipHex = optionalTipHex
                         _d.watchCall(
                             root.backend.getWalletNotes(req),
                             function(ok) {
@@ -1112,12 +1118,12 @@ Rectangle {
                                 const mapped = []
                                 for (let i = 0; i < rawNotes.length; ++i) {
                                     mapped.push({
-                                        id: String(rawNotes[i].note_id_hex || ""),
-                                        value: String(rawNotes[i].value_lepta || "0")
+                                        id: String(rawNotes[i].noteIdHex || ""),
+                                        value: String(rawNotes[i].valueLepta || "0")
                                     })
                                 }
                                 walletView.setNotes(addressHex, JSON.stringify({
-                                    tip: String(ok.tip_hash || ""),
+                                    tip: String(ok.tipHash || ""),
                                     notes: mapped
                                 }))
                             },
@@ -1135,12 +1141,12 @@ Rectangle {
                         if (!root.backend)
                             return
                         _d.watchCall(
-                            root.backend.pollSpendStatus({ request_id_hex: requestIdHex }),
+                            root.backend.pollSpendStatus({ requestIdHex: requestIdHex }),
                             function(ok) {
                                 const msg = qsTr("Spend %1…: %2%3")
-                                    .arg(String(ok.request_id_hex || requestIdHex).slice(0, 8))
+                                    .arg(String(ok.requestIdHex || requestIdHex).slice(0, 8))
                                     .arg(String(ok.status || "unknown"))
-                                    .arg(ok.tx_hash_hex ? (" (tx " + String(ok.tx_hash_hex).slice(0, 10) + "…)") : "")
+                                    .arg(ok.txHashHex ? (" (tx " + String(ok.txHashHex).slice(0, 10) + "…)") : "")
                                 walletView.setSpendPollResult(msg, Boolean(ok.uncertain))
                             },
                             function(err) { walletView.setSpendPollResult(err, true) }
@@ -1151,11 +1157,11 @@ Rectangle {
                         if (!root.backend)
                             return
                         _d.watchCall(
-                            root.backend.generateKey({ title: title, key_type: keyType }),
+                            root.backend.generateKey({ title: title, keyType: keyType }),
                             function(ok) {
                                 walletView.setKeyResult(
                                     String(ok.title || title),
-                                    String(ok.public_key_hex || ""),
+                                    String(ok.publicKeyHex || ""),
                                     String(ok.applies || "next-start"))
                             },
                             function(err) { walletView.setKeyError(err) }
@@ -1166,11 +1172,11 @@ Rectangle {
                         if (!root.backend)
                             return
                         _d.watchCall(
-                            root.backend.addPlacedKey({ title: title, key_type: keyType }),
+                            root.backend.addPlacedKey({ title: title, keyType: keyType }),
                             function(ok) {
                                 walletView.setKeyResult(
                                     String(ok.title || title),
-                                    String(ok.public_key_hex || ""),
+                                    String(ok.publicKeyHex || ""),
                                     String(ok.applies || "next-start"))
                             },
                             function(err) { walletView.setKeyError(err) }
@@ -1274,7 +1280,7 @@ Rectangle {
                             onRemoteModeToggled: function(enabled) {
                                 if (!root.backend) return
                                 _d.watchCall(
-                                    root.backend.setRemoteMode({ remote_mode: enabled }),
+                                    root.backend.setRemoteMode({ remoteMode: enabled }),
                                     function() {},
                                     function(err) {
                                         _d.blendStatusIsError = true
@@ -1282,28 +1288,25 @@ Rectangle {
                                     }
                                 )
                             }
-                            onRestartBlockchainRequested: {
-                                if (typeof logos !== "undefined" && logos)
-                                    logos.request("restartModule", { module: "blockchain_module" }, function() {})
-                            }
+                            onRestartBlockchainRequested: _d.requestRestartBlockchain()
                             onBlendJoinConfirmed: function(locator, noteIdHex) {
                                 if (!root.backend) return
                                 const params = {
                                     locator: locator,
-                                    acknowledge_stake_lock_warning: true
+                                    acknowledgeStakeLockWarning: true
                                 }
                                 if (noteIdHex && noteIdHex.length > 0)
-                                    params.service_note_id_hex = noteIdHex
+                                    params.serviceNoteIdHex = noteIdHex
                                 _d.watchCall(
                                     root.backend.blendJoinAsCoreNode(params),
                                     function(ok) {
                                         if (ok.uncertain) {
                                             _d.blendStatusIsError = true
-                                            _d.blendStatusMessage = String(ok.warning_message || qsTr("Blend join outcome uncertain."))
+                                            _d.blendStatusMessage = String(ok.warningMessage || qsTr("Blend join outcome uncertain."))
                                         } else {
                                             _d.blendStatusIsError = false
                                             _d.blendStatusMessage = qsTr("Blend core node declared: %1")
-                                                .arg(String(ok.declaration_id_hex || ok.request_id_hex || ""))
+                                                .arg(String(ok.declarationIdHex || ok.requestIdHex || ""))
                                             _d.refreshBlend()
                                         }
                                     },
@@ -1354,23 +1357,6 @@ Rectangle {
                 LogosCopyButton { value: root.chainId }
 
                 Item { Layout.fillWidth: true }
-            }
-        }
-    }
-
-    // Legacy OnboardingFlow kept lazily loaded (never active on logos-core-nim by default).
-    Loader {
-        id: onboardingLoader
-        anchors.fill: parent
-        active: root.ready && root.setupOpen
-        visible: active
-        source: Qt.resolvedUrl("OnboardingFlow.qml")
-        onLoaded: {
-            if (item) {
-                item.backend = root.backend
-                item.canExit = true
-                item.exitRequested.connect(function() { root.setupOpen = false })
-                item.finished.connect(function() { root.setupOpen = false })
             }
         }
     }

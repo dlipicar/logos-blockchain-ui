@@ -125,8 +125,12 @@ Item {
             if (typeof err === "string") return err
             const f = err.failure || err.error || err
             if (typeof f === "string") return f
-            const msg = (f && (f.detail || f.message || f.reason || f.code))
-                     || (err.detail || err.message || err.reason || err.code)
+            if (f && f.detail && typeof f.detail === "object") {
+                const dmsg = f.detail.detail || f.detail.message || f.detail.code
+                if (dmsg) return String(dmsg)
+            }
+            const msg = (f && ((typeof f.detail === "string" && f.detail) || f.message || f.reason || f.code))
+                     || ((typeof err.detail === "string" && err.detail) || err.message || err.reason || err.code)
             if (msg) return String(msg)
             try {
                 const j = JSON.stringify(err)
@@ -180,8 +184,8 @@ Item {
             d.silentSeconds = 0
             d.applySyncReading()
 
-            const h = (res && res.tip_height !== undefined)
-                ? String(res.tip_height)
+            const h = (res && res.tipHeight !== undefined)
+                ? String(res.tipHeight)
                 : (root.backend ? String(root.backend.tipHeight || "") : "")
             if (h.length > 0 && h !== d.heightSeen) {
                 d.heightSeen = h
@@ -205,10 +209,12 @@ Item {
         }
 
         function poll() {
-            if (!root.running || !root.backend || typeof logos === "undefined" || !logos)
+            if (!root.running || !root.backend)
                 return
-            logos.watch(
-                root.backend.refreshOverview(),
+            const call = root.backend.refreshOverview()
+            if (!call || typeof call.then !== "function")
+                return
+            call.then(
                 function(result) { d.onPollSuccess(result) },
                 function(err) { d.onPollFailure(err) }
             )

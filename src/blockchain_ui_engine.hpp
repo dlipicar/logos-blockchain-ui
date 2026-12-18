@@ -3,6 +3,7 @@
 
 #include "blockchain_client_iface.hpp"
 #include "blockchain_ui_backend.hpp"
+#include "intents_client_iface.hpp"
 #include "pending_spend_store.hpp"
 
 #include <logos/view/cbor_list_source.hpp>
@@ -27,6 +28,9 @@ inline constexpr std::string_view kNextStartKeyBannerMessage =
 inline constexpr std::string_view kBlendStakeLockWarningMessage =
     "Joining Blend locks your stake in 0.4.0 (blend_withdraw fails and HTTP /sdp/withdrawal is disabled; G761)";
 
+inline constexpr std::string_view kRestartGuidanceMessage =
+    "Open Logos Basecamp App Manager (or logosd) to restart blockchain_module.";
+
 struct EngineCallbacks {
     std::function<void(const ::blockchain_ui::View_state_changed_event&)> on_view_state_changed;
     std::function<void(const ::blockchain_ui::Chain_event&)> on_chain_event;
@@ -41,7 +45,8 @@ class BlockchainUiEngine {
 public:
     BlockchainUiEngine(std::shared_ptr<IBlockchainClient> client,
                        EngineCallbacks callbacks = {},
-                       std::optional<std::string> state_dir = std::nullopt);
+                       std::optional<std::string> state_dir = std::nullopt,
+                       std::shared_ptr<IIntentsClient> intents_client = nullptr);
 
     // View state & CborListSource models
     ::blockchain_ui::Get_view_state_response get_view_state() const;
@@ -93,6 +98,9 @@ public:
     ::blockchain_ui::Blend_join_as_core_node_response blend_join_as_core_node(
         const ::blockchain_ui::Blend_join_as_core_node_request& req);
 
+    // Module lifecycle intent ([Q-B2-3 / B2-C5])
+    ::blockchain_ui::Request_restart_blockchain_response request_restart_blockchain();
+
     // Live blockchain_module v3 event handlers
     void handle_chain_progress(const ChainProgressEventDto& ev);
     void handle_new_block(const NewBlockEventDto& ev);
@@ -128,6 +136,7 @@ private:
     void emit_error(const std::string& code, const std::string& message) const;
 
     std::shared_ptr<IBlockchainClient> client_;
+    std::shared_ptr<IIntentsClient> intents_client_;
     EngineCallbacks callbacks_;
     PendingSpendStore spend_store_;
 

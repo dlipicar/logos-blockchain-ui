@@ -10,6 +10,7 @@
 #include "blockchain_ui_backend.hpp"
 #include "blockchain_ui_engine.hpp"
 #include "logos_blockchain_client.hpp"
+#include "logos_intents_client.hpp"
 
 #include <memory>
 #include <span>
@@ -21,15 +22,18 @@ using namespace ::logos::sdk;
 using ::blockchain_ui_backend::BlockchainUiEngine;
 using ::blockchain_ui_backend::EngineCallbacks;
 using ::blockchain_ui_backend::LogosBlockchainClient;
+using ::blockchain_ui_backend::LogosIntentsClient;
 using ::logos::module::BlockchainUiBackendBase;
 
 class BlockchainUiBackendModule final : public BlockchainUiBackendBase {
 public:
     explicit BlockchainUiBackendModule(const ModuleInit& init)
         : client_(std::make_shared<LogosBlockchainClient>(init.services)),
-          engine_(client_, make_callbacks(init.services), init.state_dir) {}
+          intents_client_(std::make_shared<LogosIntentsClient>(init.services)),
+          engine_(client_, make_callbacks(init.services), init.state_dir, intents_client_) {}
 
     void destroy() noexcept override {
+        if (intents_client_) intents_client_->close();
         if (client_) client_->close();
     }
 
@@ -163,6 +167,11 @@ public:
         return engine_.blend_join_as_core_node(req);
     }
 
+    Result<::blockchain_ui::Request_restart_blockchain_response> request_restart_blockchain(
+        Invocation&, const ::blockchain_ui::Request_restart_blockchain_request&) override {
+        return engine_.request_restart_blockchain();
+    }
+
 private:
     static EngineCallbacks make_callbacks(const Services& svc) {
         EngineCallbacks cb;
@@ -191,6 +200,7 @@ private:
     }
 
     std::shared_ptr<LogosBlockchainClient> client_;
+    std::shared_ptr<LogosIntentsClient> intents_client_;
     BlockchainUiEngine engine_;
 };
 

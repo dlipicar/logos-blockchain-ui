@@ -88,8 +88,10 @@ std::string add_decimal_strings(std::string_view a, std::string_view b) {
 
 BlockchainUiEngine::BlockchainUiEngine(std::shared_ptr<IBlockchainClient> client,
                                        EngineCallbacks callbacks,
-                                       std::optional<std::string> state_dir)
+                                       std::optional<std::string> state_dir,
+                                       std::shared_ptr<IIntentsClient> intents_client)
     : client_(std::move(client)),
+      intents_client_(std::move(intents_client)),
       callbacks_(std::move(callbacks)),
       spend_store_(std::move(state_dir)) {
     state_.sync_mode = ::blockchain_ui::Sync_mode::Offline;
@@ -1471,6 +1473,38 @@ void BlockchainUiEngine::handle_lib(const LibEventDto& ev) {
         ce.tx_total = 0u;
         callbacks_.on_chain_event(ce);
     }
+}
+
+// --- Module lifecycle intent ([Q-B2-3 / B2-C5]) ---
+
+::blockchain_ui::Request_restart_blockchain_response BlockchainUiEngine::request_restart_blockchain() {
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        if (state_.remote_mode) {
+            return build_fail<::blockchain_ui::Request_restart_blockchain_response>(
+                "remote-mode", "Restart is disabled in remote read-only mode (G758).");
+        }
+    }
+    if (!intents_client_) {
+        return build_fail<::blockchain_ui::Request_restart_blockchain_response>(
+            "unavailable", std::string(kRestartGuidanceMessage));
+    }
+
+    auto res = intents_client_->invoke_restart_blockchain_intent();
+    if (!res) {
+        std::string detail = std::string(kRestartGuidanceMessage);
+        if (!res.error->detail.empty()) {
+            detail = res.error->detail + " — " + detail;
+        }
+        return build_fail<::blockchain_ui::Request_restart_blockchain_response>(
+            res.error->code.empty() ? "unavailable" : res.error->code, std::move(detail));
+    }
+
+    return build_ok<::blockchain_ui::Request_restart_blockchain_response>([&](auto& ok) {
+        ok.intent = res.value->intent.empty() ? "basecamp.apps.open" : res.value->intent.substr(0, 64u);
+        ok.handle = res.value->handle.empty() ? "requested" : res.value->handle.substr(0, 64u);
+        ok.message = "Opened App Manager to restart blockchain_module.";
+    });
 }
 
 }  // namespace blockchain_ui_backend

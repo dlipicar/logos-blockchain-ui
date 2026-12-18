@@ -21,6 +21,8 @@
 #include "blockchain_module_client.hpp"
 #include "blockchain_ui_backend.hpp"
 #include "blockchain_ui_engine.hpp"
+#include "intents_client_iface.hpp"
+#include "intents_module_client.hpp"
 #include "logos_blockchain_client.hpp"
 #include "pending_spend_store.hpp"
 
@@ -338,8 +340,9 @@ public:
 };
 
 void test_route_request_is_generated() {
-    std::cout << "[1/4] The blockchain_module route request comes from the generated client...\n";
+    std::cout << "[1/5] The blockchain_module & intents_module route requests come from generated clients...\n";
     using ::logos::client::BlockchainModuleClient;
+    using ::logos::client::IntentsModuleClient;
     const ::logos::sdk::RouteRequest req = BlockchainModuleClient::route_request();
     // The root is the described document's, never one typed here.
     CHECK(req.contract_root == ::logos::sdk::gen::doc_blockchain::document.root);
@@ -348,6 +351,14 @@ void test_route_request_is_generated() {
     CHECK(std::equal(req.schema_cbor.begin(), req.schema_cbor.end(), BlockchainModuleClient::schema_response.begin()));
     CHECK(req.cardinality == ::logos::sdk::RouteCardinality::Single);
     CHECK(req.request_key.empty());  // `open_route` makes a fresh one (G339)
+
+    const ::logos::sdk::RouteRequest ireq = IntentsModuleClient::route_request();
+    CHECK(ireq.contract_root == ::logos::sdk::gen::doc_intents::document.root);
+    CHECK(ireq.contract_root == IntentsModuleClient::contract_root);
+    CHECK(ireq.schema_cbor.size() == IntentsModuleClient::schema_response.size());
+    CHECK(std::equal(ireq.schema_cbor.begin(), ireq.schema_cbor.end(), IntentsModuleClient::schema_response.begin()));
+    CHECK(ireq.cardinality == ::logos::sdk::RouteCardinality::Single);
+    CHECK(ireq.request_key.empty());
 }
 
 void test_engine_and_spend_idempotency() {
@@ -750,10 +761,74 @@ void test_uncertain_spend_answers() {
 }
 
 void test_csprng_uniqueness() {
-    std::cout << "[3/4] Testing CSPRNG 16-byte request_id uniqueness...\n";
+    std::cout << "[3/5] Testing CSPRNG 16-byte request_id uniqueness...\n";
     auto id1 = blockchain_ui_backend::generate_csprng_request_id();
     auto id2 = blockchain_ui_backend::generate_csprng_request_id();
     CHECK(id1 != id2);
+}
+
+class MockIntentsClient final : public blockchain_ui_backend::IIntentsClient {
+public:
+    int calls = 0;
+    bool fail = false;
+    std::string fail_code = "not-authorised";
+    std::string fail_detail = "intents grant missing";
+
+    blockchain_ui_backend::ClientResult<blockchain_ui_backend::RestartIntentDto>
+    invoke_restart_blockchain_intent() override {
+        ++calls;
+        if (fail) {
+            return blockchain_ui_backend::ClientResult<blockchain_ui_backend::RestartIntentDto>::failure(
+                fail_code, fail_detail, fail_code == "not-authorised");
+        }
+        return blockchain_ui_backend::ClientResult<blockchain_ui_backend::RestartIntentDto>::success(
+            {"basecamp.apps.open", "intent-handle-42"});
+    }
+};
+
+void test_restart_blockchain_intent_routing() {
+    std::cout << "[4/5] Testing Q-B2-3 / B2-C5 restart_blockchain routing via intents_module...\n";
+    auto mock_chain = std::make_shared<MockBlockchainClient>();
+    auto mock_intents = std::make_shared<MockIntentsClient>();
+
+    // 1. Local mode routes through intents_module (`basecamp.apps.open`) with zero Runtime Control authority.
+    {
+        blockchain_ui_backend::BlockchainUiEngine engine(mock_chain, {}, std::nullopt, mock_intents);
+        auto resp = engine.request_restart_blockchain();
+        with_ok(resp, [&](const auto& ok) {
+            CHECK(ok.intent == "basecamp.apps.open");
+            CHECK(ok.handle == "intent-handle-42");
+            CHECK(ok.message.find("App Manager") != std::string::npos);
+        });
+        CHECK(mock_intents->calls == 1);
+
+        // 2. Remote read-only mode refuses without touching intents_module ([G758]).
+        (void)engine.set_remote_mode({true});
+        auto remote_resp = engine.request_restart_blockchain();
+        CHECK(get_failure(remote_resp).code == "remote-mode");
+        CHECK(mock_intents->calls == 1);
+    }
+
+    // 3. Intents module failure degrades cleanly with actionable guidance.
+    {
+        mock_intents->fail = true;
+        blockchain_ui_backend::BlockchainUiEngine engine(mock_chain, {}, std::nullopt, mock_intents);
+        auto fail_resp = engine.request_restart_blockchain();
+        const auto f = get_failure(fail_resp);
+        CHECK(f.code == "not-authorised");
+        CHECK(f.detail.has_value());
+        CHECK(f.detail->find("App Manager") != std::string::npos);
+    }
+
+    // 4. Null intents client degrades cleanly with actionable guidance.
+    {
+        blockchain_ui_backend::BlockchainUiEngine engine(mock_chain, {}, std::nullopt, nullptr);
+        auto unavail_resp = engine.request_restart_blockchain();
+        const auto f = get_failure(unavail_resp);
+        CHECK(f.code == "unavailable");
+        CHECK(f.detail.has_value());
+        CHECK(f.detail->find("App Manager") != std::string::npos);
+    }
 }
 
 // --- C ABI dlopen contract harness ---
@@ -892,6 +967,22 @@ void test_c_abi_dlopen_contract(const char* lib_path) {
         fn_free(inst, out_ptr);
     }
 
+    // 3. [Q-B2-3 / B2-C5] request_restart_blockchain degrades cleanly without Runtime Control grant
+    {
+        std::uint8_t* out_ptr = nullptr;
+        std::size_t out_len = 0;
+        CHECK(fn_dispatch(inst, "request_restart_blockchain", empty_map, sizeof(empty_map), &out_ptr, &out_len).code ==
+              LOGOS_OK);
+        auto dec = ::logos::sdk::decode<::blockchain_ui::Request_restart_blockchain_response>(
+            std::span(out_ptr, out_len));
+        CHECK(dec.has_value());
+        const auto f = get_failure(*dec);
+        CHECK(!f.code.empty());
+        CHECK(f.detail.has_value());
+        CHECK(f.detail->find("App Manager") != std::string::npos);
+        fn_free(inst, out_ptr);
+    }
+
     fn_destroy(inst);
     dlclose(handle);
 }
@@ -903,6 +994,7 @@ int main(int argc, char** argv) {
     test_engine_and_spend_idempotency();
     test_uncertain_spend_answers();
     test_csprng_uniqueness();
+    test_restart_blockchain_intent_routing();
     if (argc >= 2) {
         test_c_abi_dlopen_contract(argv[1]);
     }

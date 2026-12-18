@@ -540,3 +540,19 @@ blockchain_ui.blend_join_as_core_node_response =
     ? warning_message: tstr .size (1..256),
   } /
   { failure: blockchain_ui.failure }
+
+; -- module lifecycle intent ([Q-B2-3 / B2-C5]) --
+; Routes restart requests through `intents_module` (`basecamp.apps.open` targeting
+; `blockchain_module`) so neither `blockchain_ui_view` nor `blockchain_ui_backend`
+; holds direct Runtime Control lifecycle authority.
+
+blockchain_ui.request_restart_blockchain_request = {}
+
+blockchain_ui.request_restart_blockchain_response =
+  {
+    status: "requested",
+    intent: tstr .size (1..64),
+    handle: tstr .size (1..64),
+    message: tstr .size (1..256),
+  } /
+  { failure: blockchain_ui.failure }

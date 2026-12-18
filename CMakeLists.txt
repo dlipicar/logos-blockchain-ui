@@ -18,6 +18,7 @@ add_library(blockchain_ui_backend SHARED
     src/pending_spend_store.cpp
     src/blockchain_ui_engine.cpp
     src/logos_blockchain_client.cpp
+    src/logos_intents_client.cpp
     src/blockchain_ui_module.cpp
 )
 

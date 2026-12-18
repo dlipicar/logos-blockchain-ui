@@ -25,12 +25,18 @@
       flake = false;
     };
     logos-module-builder = {
-      url = "github:logos-co/logos-module-builder/logos-core-nim";
+      url = "github:logos-co/logos-module-builder/3675b41531c641433eb9d1bb4b40f22e900faccb";
       inputs.logos-sdk-cpp.follows = "logos-sdk-cpp";
       inputs.logos-sdk-common.follows = "logos-sdk-common";
       inputs.logos-core-nim.follows = "logos-core-nim";
       inputs.logos-view-module-v2.follows = "logos-view-module";
       inputs.logos-view-module-runtime-v2.follows = "logos-view-module-runtime";
+    };
+    # intents_module's contract and configuration, from its own repository (dlipicar fork,
+    # logos-core-nim branch), used for Q-B2-3 / B2-C5 restart intent routing.
+    intents-module = {
+      url = "github:dlipicar/logos-intents-module/0859c57bafb6affcf38054052be7a8a54dc525bd";
+      flake = false;
     };
     nixpkgs.follows = "logos-sdk-cpp/nixpkgs";
   };
@@ -45,6 +51,7 @@
       logos-view-module,
       logos-view-module-runtime,
       logos-module-builder,
+      intents-module,
     }:
     let
       inherit (nixpkgs) lib;
@@ -66,12 +73,13 @@
           lcnCommon = logos-sdk-common.packages.${system}.lcn-common;
           logosSdkCpp = logos-sdk-cpp.packages.${system}.logos-sdk-cpp;
           mkLogosUiLgxPackage = logos-module-builder.lib.mkLogosUiLgxPackageFor system;
+          mkLogosAppLgxPackage = logos-module-builder.lib.mkLogosAppLgxPackageFor system;
 
           metricsSourceCddl = "${logos-sdk-common}/logos_sdk_common/contracts/lcn_metrics_source.cddl";
           lcnUiModelCddl = "${logos-view-module}/contracts/lcn_ui_model.cddl";
 
-          # `blockchain_module` v3 client headers. The client carries the contract's root and the
-          # `logos.schema_response` its routes need (`BlockchainModuleClient::route_request()`).
+          # `blockchain_module` v3 and `intents_module` client headers. Each generated client carries
+          # its contract root, `logos.schema_response`, and method access roots (`route_request()`).
           clientHeaders = pkgs.runCommand "blockchain-ui-client-headers"
             {
               nativeBuildInputs = [
@@ -91,10 +99,21 @@
               logos-cpp-gen render $out/blockchain_module.lcnbd --out:$out
               logos-cpp-gen client $out/blockchain_module.lcnbd --out:$out
 
+              lcn-common describe \
+                --out:$out \
+                --configuration:${intents-module}/contracts/intents_config.cddl \
+                --configuration-root:intents_config.config \
+                ${intents-module}/contracts/intents_module.cddl
+
+              logos-cpp-gen render $out/intents_module.lcnbd --out:$out
+              logos-cpp-gen client $out/intents_module.lcnbd --out:$out
+
               test -s $out/blockchain_module_client.hpp
+              test -s $out/intents_module_client.hpp
             '';
 
-          # Canonical signed `.lgx` v1 package built via `mkLogosUiLgxPackage`
+          # Legacy Stage 2 signed `.lgx` v1 package built via `mkLogosUiLgxPackage`
+          # (kept intact until Phase 6 under `[D32]`).
           blockchainUiLgx = mkLogosUiLgxPackage {
             packageName = "logos-blockchain-ui";
             version = "0.5.0";
@@ -115,6 +134,31 @@
               intent_actions = [ ];
               min_basecamp_version = "2.0.0";
             };
+            cmakeFlags = [
+              "-DLOGOS_CLIENTS_DIR=${clientHeaders}"
+            ];
+            devSign = true;
+            runConform = true;
+          };
+
+          # Phase 5 B2 (`qt-host.presentation.1`, [G1280], [G1281], [G1285]): Qt6-free multi-module
+          # `.lgx` package containing `blockchain_ui_backend` + `blockchain_ui_view` with deterministic
+          # format-1 stub, `logos-qml-check --view-dir`, mandatory `<view>/backend.{lcnbd,schema.cbor}`
+          # [B2-C1], and `lcn-pkg verify`.
+          blockchainAppLgx = mkLogosAppLgxPackage {
+            packageName = "logos-blockchain-ui";
+            version = "0.5.0";
+            src = ./.;
+            moduleName = "blockchain_ui_backend";
+            libName = "blockchain_ui_backend";
+            contractFile = ./contracts/blockchain_ui_backend.cddl;
+            supportFiles = [ lcnUiModelCddl ];
+            viewModuleName = "blockchain_ui_view";
+            qmlDir = ./src/qml;
+            iconsDir = ./src/icons;
+            entry = "Main.qml";
+            title = "Blockchain";
+            icon = "blockchain.png";
             cmakeFlags = [
               "-DLOGOS_CLIENTS_DIR=${clientHeaders}"
             ];
@@ -195,20 +239,91 @@
               echo "PASSED blockchain-ui-lgx-verify-check"
             } | tee "$out/report.txt"
           '';
+          # Phase 5 B2 multi-module `.lgx` verification: signed `.lgx` (`lcn-pkg verify`),
+          # `lcn-conform`, untouched format-1 stub digest, mandatory `<view>/backend.{lcnbd,schema.cbor}`
+          # [B2-C1], sandbox cleanup (zero QtQuick.Dialogs/QtCore/FileDialog/Onboarding/restartModule),
+          # zero `_sensitive`/password fields in `blockchain_ui_backend.cddl`, and `logos-qml-check --view-dir`.
+          appLgxVerifyCheck = pkgs.runCommand "blockchain-ui-app-lgx-verify-check"
+            {
+              nativeBuildInputs = [
+                blockchainAppLgx.lcnViewKit
+                blockchainAppLgx.lcnViewStub
+                pkgs.b3sum
+              ];
+            }
+            ''
+              set -euo pipefail
+              mkdir -p $out
+              test -s "${blockchainAppLgx}/logos-blockchain-ui-0.5.0.lgx"
+              test -s "${blockchainAppLgx}/verify-report.txt"
+              test -s "${blockchainAppLgx}/conform-report.txt"
+              grep -q 'package: logos-blockchain-ui 0.5.0' "${blockchainAppLgx}/verify-report.txt"
+              grep -q 'module: blockchain_ui_backend' "${blockchainAppLgx}/verify-report.txt"
+              grep -q 'module: blockchain_ui_view' "${blockchainAppLgx}/verify-report.txt"
+              ! grep -q '^\[FAIL\]' "${blockchainAppLgx}/conform-report.txt"
+
+              vdir="$(find "${blockchainAppLgx}/staged/variants" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+              vid="$(basename "$vdir")"
+              case "$vid" in
+                linux-x86_64) stubPlat="linux-x86_64"; stubExt="so" ;;
+                linux-aarch64) stubPlat="linux-aarch64"; stubExt="so" ;;
+                darwin-aarch64) stubPlat="darwin-arm64"; stubExt="dylib" ;;
+                *) echo "unexpected variant id: $vid" >&2; exit 1 ;;
+              esac
+
+              want="$(lcn-viewstub digest --format 1 --platform "$stubPlat" blockchain_ui_view)"
+              got="$(b3sum --no-names "$vdir/lib/libblockchain_ui_view.view.$stubExt")"
+              [ "$want" = "$got" ] || { echo "stub digest mismatch: $got != $want" >&2; exit 1; }
+
+              cmp "$vdir/blockchain_ui_view/backend.lcnbd" "${blockchainAppLgx.generated}/blockchain_ui_backend.lcnbd"
+              cmp "$vdir/blockchain_ui_view/backend.schema.cbor" "${blockchainAppLgx.generated}/blockchain_ui_backend.schema.cbor"
+              test -f "$vdir/blockchain_ui_view/Main.qml"
+              test -f "$vdir/blockchain_ui_view/blockchain.png"
+              test -f "$vdir/blockchain_ui_view/view.cbor"
+
+              # [G1285, B2-C5] Ensure forbidden legacy dialogs/onboarding/restartModule are gone.
+              if find "$vdir/blockchain_ui_view" -maxdepth 2 -name 'Onboarding*' | grep -q .; then
+                echo "FAIL: legacy Onboarding* files present in blockchain_ui_view" >&2
+                exit 1
+              fi
+              if grep -rnE 'QtQuick\.Dialogs|QtCore|FileDialog|StandardPaths|restartModule|\blogos\.(module|model|watch|request|isViewModuleReady)' "$vdir/blockchain_ui_view"; then
+                echo "FAIL: forbidden legacy import/type/call present in blockchain_ui_view" >&2
+                exit 1
+              fi
+
+              # [O4 audit §3.1] Assert blockchain_ui_backend.cddl has zero password / _sensitive declarations.
+              if sed 's/;.*//' ${./contracts/blockchain_ui_backend.cddl} | grep -qiE '_sensitive|password|passphrase'; then
+                echo "FAIL: unexpected password/_sensitive declaration in blockchain_ui_backend.cddl" >&2
+                exit 1
+              fi
+
+              logos-qml-check --view-dir "$vdir/blockchain_ui_view"
+
+              {
+                echo "blockchain_ui_view stub digest ($stubPlat): $got"
+                cat "${blockchainAppLgx}/verify-report.txt"
+                echo "---"
+                cat "${blockchainAppLgx}/conform-report.txt"
+                echo "PASSED blockchain-ui-app-lgx-verify-check"
+              } | tee "$out/report.txt"
+            '';
         in
         {
           packages = {
             logos-blockchain-ui = blockchainUiLgx;
+            app-lgx = blockchainAppLgx;
             default = blockchainUiLgx;
             inherit clientHeaders contractRoot;
           };
           checks = {
             lgx-verify = lgxVerifyCheck;
+            app-lgx-verify = appLgxVerifyCheck;
             lcn-conform = blockchainUiLgx.backendModule.conformCheck;
             unit-and-contract-tests = unitAndContractTests;
             default = pkgs.runCommand "logos-blockchain-ui-all-checks" { } ''
               mkdir -p $out
               cat "${lgxVerifyCheck}/report.txt" > "$out/report.txt"
+              cat "${appLgxVerifyCheck}/report.txt" >> "$out/report.txt"
               cat "${unitAndContractTests}/report.txt" >> "$out/report.txt"
             '';
           };
